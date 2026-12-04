@@ -13,18 +13,29 @@
 #'   partial-stability measure. Trends are fitted only for units that are not
 #'   stable.
 #' * **P-value results** (`calculate_pvalues = TRUE`). Each period is tested
-#'   against the base with the bounded Monte Carlo bootstrap p-value
-#'   \eqn{p = (1 + r)/(B + 1)} used by [sppt()]. A unit is stable when no
-#'   period is significant at `alpha`; trends are fitted only for units with
-#'   at least one significant period.
+#'   against the base, unit by unit, with the p-values of [sppt()]: by
+#'   default permutation p-values (mid-p), computed exactly from each unit's
+#'   permutation distribution, or, with `method = "bootstrap"`, the bounded
+#'   Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
+#'   and Andresen (2026). Totals often change a lot over a series, and the
+#'   permutation test stays valid when they do, while the bootstrap is
+#'   calibrated only when the two periods are of similar size. With
+#'   `use_percentages = FALSE` the permutation test compares counts rather
+#'   than shares: given a unit's events in the two periods, the later count
+#'   is binomial with probability 1/2 under equal expected counts. A unit is
+#'   stable when no period is significant at `alpha`; trends are fitted only
+#'   for units with at least one significant period. Units with no events in
+#'   either period of a comparison get `NA`.
 #'
 #' **First against last period.** With p-values, the first and last
-#' periods are also compared as two patterns, as [sppt()] would: the robust
-#' S index over units not empty in both, its sameness test at
-#' `sameness_tau`, and, with `similarity = TRUE`, the degree of similarity
-#' \eqn{S_D} (see [sppt_similarity()]).
-#' This summarises how far the pattern moved over the whole series; the
-#' trends describe how it got there. The sameness test is not reported with
+#' periods are also compared as two patterns, as [sppt()] would, on shares:
+#' the robust S index over units not empty in both, its sameness test at
+#' `sameness_tau`, with `similarity = TRUE` the degree of similarity
+#' \eqn{S_D} (see [sppt_similarity()]), and, with `clusters = TRUE`, the
+#' cluster test ([sppt_clusters()]), whose clusters beyond chance are
+#' outlined on the `"p_first_last"` map. This summarises how far the pattern
+#' moved over the whole series; the trends describe how it got there. With
+#' bootstrap p-values the sameness test is not reported with
 #' `fix_base = TRUE`.
 #'
 #' Trends are ordinary least squares fits of each unit's share (or count)
@@ -35,10 +46,17 @@
 #' as sustained zeros.
 #'
 #' @inheritParams sppt
+#' @param method `"permutation"` (default) or `"bootstrap"`: how the
+#'   period p-values are computed (see Description). `"bootstrap"`
+#'   reproduces sppt 1.1.0 and Andresen (2026).
+#' @param pvalue_type `"auto"` (default, mid-p), `"mid"` or `"exact"`: the
+#'   permutation p-value. Ignored for bootstrap p-values.
 #' @param B `"auto"` (default) or an integer of at least 99: the number of
-#'   bootstrap replicates for each period. `"auto"` chooses it from `alpha`
-#'   as in [sppt()]: 4999 at `alpha = 0.05`, 9999 at `alpha = 0.01`. Memory
-#'   grows with the number of periods times units times `B`.
+#'   bootstrap replicates for each period, for the envelopes and, with
+#'   `method = "bootstrap"`, the p-values. `"auto"` chooses it from `alpha`
+#'   as in [sppt()]: 4999 at `alpha = 0.05`, 9999 at `alpha = 0.01`. With
+#'   bootstrap p-values memory grows with the number of periods times units
+#'   times `B`.
 #' @param count_col Character vector of three or more count columns, one per
 #'   period, in time order (for example `paste0("BNER", 2003:2025)`). The
 #'   first is the base period. Column names should end in the period number,
@@ -48,8 +66,12 @@
 #' @param similarity Logical. Compute the degree of similarity \eqn{S_D} for
 #'   the first against the last period (see [sppt_similarity()]). Default
 #'   `FALSE`, because it takes extra bootstraps.
-#' @param similarity_level Numeric in (0, 1). Probability that a retest of
-#'   the redistributed patterns gives \eqn{S \ge 1 - \alpha}. Default 0.95.
+#' @param similarity_level Numeric in (0, 1). Bootstrap p-values only:
+#'   probability that a retest of the redistributed patterns gives
+#'   \eqn{S \ge 1 - \alpha}. Default 0.95.
+#' @param clusters Logical. Run the cluster test for the first against the
+#'   last period and outline clusters beyond chance on the `"p_first_last"`
+#'   map. Requires polygon geometry. Default `TRUE`.
 #' @param prefix Character or `NULL`. Prefix for the output column names, so
 #'   that results for several crime types can sit in one object. `NULL`
 #'   (default) derives it from `count_col`, for example `"BNER_"`.
@@ -58,10 +80,13 @@
 #'   when the difference exceeds about 2.04 standard errors, which
 #'   corresponds to a two-sample test at about `alpha = 0.05` (Andresen
 #'   2026).
-#' @param fix_base Logical. If `TRUE`, the base period is not bootstrapped and
-#'   its observed shares are treated as fixed (the approach of earlier
-#'   longitudinal applications). Not recommended for standard use. Default
-#'   `FALSE`.
+#' @param fix_base Logical. If `TRUE`, the base period's observed shares are
+#'   treated as known (the approach of earlier longitudinal applications):
+#'   its envelope collapses to the observed values, bootstrap p-values do
+#'   not resample it, and permutation p-values compare each period's count
+#'   with a binomial distribution at the base share (with
+#'   `use_percentages = TRUE`; counts are compared as usual). Not
+#'   recommended for standard use. Default `FALSE`.
 #' @param min_zero_streak Integer. Number of final periods with no events
 #'   that, after earlier events, mark a unit as a sustained zero. Default `3`.
 #' @param trend_type Character. `"linear"` (default) or `"quadratic"`. A
@@ -128,11 +153,15 @@
 #'     `Quad_p_bt`, `Quad_p_bt2`, `Quad_p_Sig`.}
 #'   \item{`jenks_level`, `jenks_min`, `jenks_max`, `baseline_interval`}{Jenks
 #'     class of the base-period count, its bounds and label.}
+#'   \item{`fl_dir`, `fl_cluster`}{First against last period: 1 / -1 for a
+#'     unit flagged with a higher / lower share in the last period, 0 not
+#'     flagged, `NA` empty in both; and the cluster beyond chance the unit
+#'     belongs to (cluster test only).}
 #' }
 #' The comparison of the first and last periods is stored as
-#' `attr(x, "first_last")`: the robust S index, its sameness test and, with
-#' `similarity = TRUE`, the degree of similarity \eqn{S_D} (see [sppt()]
-#' and [sppt_similarity()]).
+#' `attr(x, "first_last")`: the robust S index, its sameness test, the
+#' cluster test and, with `similarity = TRUE`, the degree of similarity
+#' \eqn{S_D} (see [sppt()] and [sppt_similarity()]).
 #' The S indices, Jenks breaks, trend tables and p-value matrix are stored as
 #' attributes (for example `attr(x, "s_index_overlap")`,
 #' `attr(x, "interval_table_linear")`, `attr(x, "pvalue_matrix")`). With
@@ -141,11 +170,12 @@
 #' them with a different layout. `summary()` prints the S indices and trend
 #' counts.
 #'
-#' **Relation to the published description.** Andresen (2026) gives the
-#' p-value as \eqn{r/B}; this implementation uses the bounded form
-#' \eqn{(1 + r)/(B + 1)}, as in [sppt()], so no p-value is exactly zero. The
-#' bundled `vancouver_da` data have 1,016 dissemination areas, so results
-#' differ slightly from the 1,019 units analysed there.
+#' **Relation to the published description.** Andresen (2026) uses
+#' bootstrap p-values, given as \eqn{r/B}; `method = "bootstrap"` uses the
+#' bounded form \eqn{(1 + r)/(B + 1)}, as in [sppt()], so no p-value is
+#' exactly zero. The bundled `vancouver_da` data have 1,016 dissemination
+#' areas, so results differ slightly from the 1,019 units analysed there.
+#' The envelope results do not depend on `method`.
 #'
 #' @references
 #' Andresen, M.A. (2026). Testing longitudinal change in spatial
@@ -168,12 +198,20 @@
 sppt_longitudinal <- function(data,
                               group_col           = "group",
                               count_col,
+                              method              = c("permutation",
+                                                      "bootstrap"),
+                              pvalue_type         = c("auto", "mid",
+                                                      "exact"),
                               B                   = "auto",
                               seed                = NULL,
                               alpha               = 0.05,
                               sameness_tau        = 0.05,
                               similarity          = FALSE,
                               similarity_level    = 0.95,
+                              clusters            = TRUE,
+                              cluster_rule        = c("one_gap",
+                                                      "contiguous"),
+                              cluster_nsim        = 999L,
                               calculate_pvalues   = TRUE,
                               conf_level          = 0.85,
                               fix_base            = FALSE,
@@ -215,6 +253,18 @@ sppt_longitudinal <- function(data,
   if (length(count_col) < 3L)
     stop("`count_col` must name at least 3 periods; use sppt() to compare ",
          "two.", call. = FALSE)
+  method       <- match.arg(method)
+  pvalue_type  <- match.arg(pvalue_type)
+  cluster_rule <- match.arg(cluster_rule)
+  perm   <- method == "permutation"
+  p_type <- if (pvalue_type == "auto") "mid" else pvalue_type
+  if (!perm && pvalue_type != "auto")
+    warning("`pvalue_type` applies to permutation p-values only; ",
+            "bootstrap p-values are used as they are.", call. = FALSE)
+  if (!is.numeric(cluster_nsim) || length(cluster_nsim) != 1L ||
+      cluster_nsim < 99L)
+    stop("`cluster_nsim` must be a single integer >= 99.", call. = FALSE)
+  cluster_nsim <- as.integer(cluster_nsim)
   for (cc in count_col) {
     if (!cc %in% names(data))
       stop("`count_col` column '", cc, "' not found in data.", call. = FALSE)
@@ -232,8 +282,9 @@ sppt_longitudinal <- function(data,
     stop("`B` must be \"auto\" or a single integer >= 99.", call. = FALSE)
   }
   B <- as.integer(B)
-  # One n x B matrix is kept per period for the p-values
-  if (as.numeric(nrow(data)) * B * length(count_col) > 2.5e8)
+  # One n x B matrix is kept per period for bootstrap p-values
+  if (!perm && calculate_pvalues &&
+      as.numeric(nrow(data)) * B * length(count_col) > 2.5e8)
     warning(sprintf(paste0(
       "%d periods x %d units x %d replicates need about %.1f GB of memory. ",
       "Consider fewer periods, coarser units or a smaller B."),
@@ -271,8 +322,8 @@ sppt_longitudinal <- function(data,
 
   if (fix_base)
     warning(
-      "fix_base = TRUE produces an asymmetric test: the base period is not ",
-      "bootstrapped.\nNot recommended for standard use.",
+      "fix_base = TRUE produces an asymmetric test: the base period's shares ",
+      "are treated as known.\nNot recommended for standard use.",
       call. = FALSE
     )
 
@@ -305,11 +356,12 @@ sppt_longitudinal <- function(data,
   upper_prob <- 1 - alpha_ci / 2
 
   # ---------------------------------------------------------------------------
-  # Bootstrap envelopes for each period. The N x B matrices are kept for the
-  # p-values, so no second bootstrap is needed. Rows follow the row order of
-  # `data`.
+  # Bootstrap envelopes for each period. For bootstrap p-values the N x B
+  # matrices are kept, so no second bootstrap is needed. Rows follow the row
+  # order of `data`.
   # ---------------------------------------------------------------------------
   boot_list <- vector("list", T_)
+  keep_boot <- !perm && calculate_pvalues
 
   for (i in seq_len(T_)) {
     obs_counts_i <- result[[count_col[i]]]
@@ -323,11 +375,11 @@ sppt_longitudinal <- function(data,
       } else obs_counts_i
       result[[lower_cols[i]]] <- obs_i
       result[[upper_cols[i]]] <- obs_i
-      boot_list[[i]] <- matrix(obs_i, nrow = N, ncol = B)
+      if (keep_boot) boot_list[[i]] <- matrix(obs_i, nrow = N, ncol = B)
     } else if (n_i == 0) {
       result[[lower_cols[i]]] <- 0
       result[[upper_cols[i]]] <- 0
-      boot_list[[i]] <- matrix(0, nrow = N, ncol = B)
+      if (keep_boot) boot_list[[i]] <- matrix(0, nrow = N, ncol = B)
     } else {
       if (verbose)
         message("Running ", B, " bootstrap samples on ", n_i,
@@ -349,7 +401,7 @@ sppt_longitudinal <- function(data,
       } else {
         boot_counts_i
       }
-      boot_list[[i]] <- group_values_i
+      if (keep_boot) boot_list[[i]] <- group_values_i
 
       result[[lower_cols[i]]] <- apply(group_values_i, 1, stats::quantile,
                                        probs = lower_prob)
@@ -504,7 +556,7 @@ sppt_longitudinal <- function(data,
     result[[pv("Trend_Linear_Sig")]] == 0, NA, result[[pv("Linear_bt")]])
 
   # ---------------------------------------------------------------------------
-  # Bootstrap p-values (each period vs the base)
+  # P-values (each period vs the base)
   # ---------------------------------------------------------------------------
   pvalue_matrix <- NULL
   if (calculate_pvalues) {
@@ -519,12 +571,20 @@ sppt_longitudinal <- function(data,
 
     say("\n")
     say("========================================================================\n")
-    say("SIMULATION-BASED P-VALUE CALCULATION\n")
+    say("P-VALUE CALCULATION\n")
     say("========================================================================\n")
-    say(sprintf("Method : Nonparametric centred bootstrap difference (vs %s)\n",
+    say(sprintf("Method : %s (vs %s)\n",
+                if (!perm) "centred bootstrap difference"
+                else if (fix_base && use_percentages)
+                  paste0("exact binomial test against the base shares, ",
+                         if (p_type == "mid") "mid-p" else "exact p")
+                else paste0(if (use_percentages) "permutation of shares, "
+                            else "conditional test of equal counts, ",
+                            if (p_type == "mid") "mid-p" else "exact p"),
                 count_col[1]))
     say(sprintf("Alpha  : %.4g\n", alpha))
-    say(sprintf("Units  : %d  |  Periods: %d  |  B: %d\n\n", N, T_, B))
+    say(sprintf("Units  : %d  |  Periods: %d%s\n\n", N, T_,
+                if (perm) "" else sprintf("  |  B: %d", B)))
     say(sprintf("  %-15s  %10s  %8s  %8s\n", "Period", "lambda_min", "<1.5",
                 "<0.5"))
     say("  ", paste(rep("-", 47), collapse = ""), "\n", sep = "")
@@ -532,7 +592,7 @@ sppt_longitudinal <- function(data,
       say(sprintf("  %-15s  %10.3f  %8s  %8s\n", lm_period[i], lm_vals[i],
                   if (lm_low[i]) "[!]" else "",
                   if (lm_crit[i]) "[!!]" else ""))
-    say("  [!] = low power (lambda_min < 1.5); [!!] = critical (lambda_min < 0.5)\n")
+    say("  [!] = low power (lambda_min < 1.5); [!!] = very low (lambda_min < 0.5)\n")
 
     n_low  <- sum(lm_low)
     n_crit <- sum(lm_crit)
@@ -540,14 +600,17 @@ sppt_longitudinal <- function(data,
       msg <- character(0)
       if (n_crit > 0)
         msg <- c(msg, sprintf(
-          "%d of %d period pairs (%.1f%%) have lambda_min < 0.5 [critical: severely limited power]",
+          "%d of %d period pairs (%.1f%%) have lambda_min < 0.5 [very low unit-level power]",
           n_crit, T_ - 1, 100 * n_crit / (T_ - 1)))
       if (n_low > n_crit)
         msg <- c(msg, sprintf(
-          "%d of %d period pairs (%.1f%%) have lambda_min < 1.5 [low power: interpret with caution]",
+          "%d of %d period pairs (%.1f%%) have lambda_min < 1.5 [low unit-level power]",
           n_low, T_ - 1, 100 * n_low / (T_ - 1)))
       warning(paste(c("\n*** POWER WARNING ***", msg,
-                      "Consider aggregating to a coarser spatial unit where lambda_min >= 1.5."),
+                      paste("Single flagged units are unreliable at this",
+                            "resolution; read the clusters beyond chance",
+                            "(first against last period) or aggregate to",
+                            "coarser units.")),
                     collapse = "\n"), call. = FALSE)
     }
     say("\n")
@@ -556,22 +619,44 @@ sppt_longitudinal <- function(data,
     colnames(pvalue_matrix) <- count_col
 
     say("Computing p-values...\n")
-    boot_base    <- boot_list[[1]]
-    cnt_base     <- C_mat[, 1]
-    tot_base     <- totals_vec[1]
-    obs_pct_base <- if (tot_base > 0) cnt_base / tot_base * 100 else rep(0, N)
+    if (perm) {
+      # Exact permutation p-values: shares (hypergeometric), counts
+      # (binomial, 1/2) or, with fix_base, the base shares as known
+      cnt_base <- C_mat[, 1]
+      cnt_base[is.na(cnt_base)] <- 0
+      for (t in 2:T_) {
+        cnt_x2 <- C_mat[, t]
+        cnt_x2[is.na(cnt_x2)] <- 0
+        act <- (cnt_base + cnt_x2) > 0
+        pr <- if (fix_base && use_percentages) {
+          perm_tests(cnt_base, cnt_x2, act, alpha, p_type, "known",
+                     q = if (sum(cnt_base) > 0) cnt_base / sum(cnt_base)
+                         else rep(0, N))
+        } else {
+          perm_tests(cnt_base, cnt_x2, act, alpha, p_type,
+                     if (use_percentages) "shares" else "counts")
+        }
+        pvalue_matrix[, t] <- pr$p
+      }
+    } else {
+      boot_base    <- boot_list[[1]]
+      cnt_base     <- C_mat[, 1]
+      tot_base     <- totals_vec[1]
+      obs_pct_base <- if (tot_base > 0) cnt_base / tot_base * 100 else rep(0, N)
 
-    for (t in 2:T_) {
-      cnt_x2     <- C_mat[, t]
-      tot_x2     <- totals_vec[t]
-      obs_pct_x2 <- if (tot_x2 > 0) cnt_x2 / tot_x2 * 100 else rep(0, N)
-      obs_diff   <- if (use_percentages) obs_pct_x2 - obs_pct_base
-                    else cnt_x2 - cnt_base
-      boot_diffs         <- boot_list[[t]] - boot_base
-      boot_diffs_centred <- boot_diffs - rowMeans(boot_diffs)
-      # Bounded Monte Carlo p-value, p = (1 + r) / (B + 1), as in sppt()
-      pvalue_matrix[, t] <- (1 + rowSums(abs(boot_diffs_centred) >=
-                                           abs(obs_diff))) / (B + 1)
+      for (t in 2:T_) {
+        cnt_x2     <- C_mat[, t]
+        tot_x2     <- totals_vec[t]
+        obs_pct_x2 <- if (tot_x2 > 0) cnt_x2 / tot_x2 * 100 else rep(0, N)
+        obs_diff   <- if (use_percentages) obs_pct_x2 - obs_pct_base
+                      else cnt_x2 - cnt_base
+        boot_diffs         <- boot_list[[t]] - boot_base
+        boot_diffs_centred <- boot_diffs - rowMeans(boot_diffs)
+        # Bounded Monte Carlo p-value, p = (1 + r) / (B + 1), as in sppt()
+        pvalue_matrix[, t] <- (1 + rowSums(abs(boot_diffs_centred) >=
+                                             abs(obs_diff))) / (B + 1)
+      }
+      rm(boot_list)
     }
 
     for (t in seq_len(T_))
@@ -728,7 +813,15 @@ sppt_longitudinal <- function(data,
                        sameness_tau, fix_base, count_col[1L], count_col[T_],
                        similarity = isTRUE(similarity),
                        similarity_level = similarity_level,
-                       B = B)
+                       B = B, method = method, p_type = p_type,
+                       geom = if (isTRUE(clusters)) data else NULL,
+                       cluster_rule = cluster_rule,
+                       cluster_nsim = cluster_nsim)
+  if (!is.null(first_last)) {
+    result[[pv("fl_dir")]] <- first_last$dir
+    if (!is.null(first_last$cluster_id))
+      result[[pv("fl_cluster")]] <- first_last$cluster_id
+  }
 
   # ---------------------------------------------------------------------------
   # Console report
@@ -791,6 +884,7 @@ sppt_longitudinal <- function(data,
   attr(result, "sppt_long_meta") <- list(
     prefix = prefix, trend_type = trend_type, alpha = alpha,
     calculate_pvalues = calculate_pvalues, count_col = count_col,
+    method = method, pvalue_type = if (perm) p_type else NULL,
     conf_level = conf_level, trend_alpha = trend_alpha, B = B,
     sameness_tau = sameness_tau,
     n_units = N, nonzero_units = nonzero_obs, jenks_k = jenks_k,
@@ -1256,7 +1350,14 @@ summary.sppt_long_result <- function(object, ...) {
                                      cc[1], cc[length(cc)], cc[1])))
   cat(field_lines("Units", sprintf("%d (%d with at least one event)",
                                    meta$n_units, meta$nonzero_units)))
-  cat(field_lines("Bootstrap B", meta$B))
+  meth <- if (is.null(meta$method)) "bootstrap" else meta$method
+  if (isTRUE(meta$calculate_pvalues))
+    cat(field_lines("Method", if (meth == "bootstrap")
+      "bootstrap p-values (sppt 1.1.0)" else
+        paste0("permutation, ", if (identical(meta$pvalue_type, "exact"))
+          "exact p-values" else "mid-p")))
+  cat(field_lines("Bootstrap B", if (meth == "bootstrap") meta$B else
+    sprintf("%d (envelopes)", meta$B)))
   cat(field_lines("Envelope level", sprintf("%.1f%%", meta$conf_level * 100)))
   if (isTRUE(meta$calculate_pvalues))
     cat(field_lines("alpha", sprintf("%.3f", meta$alpha)))
@@ -1311,25 +1412,77 @@ print.sppt_long_result <- function(x, ...) {
 first_last_compare <- function(cnt_first, cnt_last, p_last, alpha, tau,
                                fix_base, name_first, name_last,
                                similarity = FALSE, similarity_level = 0.95,
-                               B = 4999L) {
+                               B = 4999L, method = "bootstrap",
+                               p_type = "mid", geom = NULL,
+                               cluster_rule = "one_gap",
+                               cluster_nsim = 999L) {
   cnt_first[is.na(cnt_first)] <- 0
   cnt_last[is.na(cnt_last)]   <- 0
+  perm <- method == "permutation"
   elig <- !(cnt_first == 0 & cnt_last == 0)
+  ok   <- sum(cnt_first) > 0 && sum(cnt_last) > 0
+  att  <- NULL
+  if (perm && ok) {
+    # Shares of the two periods, as sppt() would compare them
+    q  <- if (fix_base) cnt_first / sum(cnt_first) else NULL
+    pr <- perm_tests(cnt_first, cnt_last, elig, alpha, p_type,
+                     if (fix_base) "known" else "shares", q = q)
+    p_last <- pr$p
+    att    <- pr$att[elig]
+  }
   flag <- elig & !is.na(p_last) & p_last <= alpha
   n_el <- sum(elig)
   n_f  <- sum(flag)
   S    <- if (n_el > 0) 1 - n_f / n_el else NA_real_
+  up   <- cnt_last / max(sum(cnt_last), 1) > cnt_first / max(sum(cnt_first), 1)
+  down <- cnt_last / max(sum(cnt_last), 1) < cnt_first / max(sum(cnt_first), 1)
+  dir  <- ifelse(!elig, NA_integer_,
+                 ifelse(flag & up, 1L, ifelse(flag & down, -1L, 0L)))
+
+  cl <- NULL
+  cl_note <- NULL
+  if (!is.null(geom) && n_el > 0 && ok) {
+    if (!is_polygon_layer(geom)) {
+      cl_note <- "not computed: the cluster test needs polygon geometry"
+    } else {
+      cl <- tryCatch(
+        cluster_test(geom, dir, alpha, rule = cluster_rule,
+                     nsim = cluster_nsim, base_name = name_first,
+                     test_name = name_last),
+        error = function(e) {
+          warning("Cluster test failed: ", conditionMessage(e),
+                  call. = FALSE)
+          NULL
+        })
+    }
+  }
+
   list(base_name = name_first, test_name = name_last, alpha = alpha,
+       method = method, pvalue_type = if (perm) p_type else NULL,
        n_eligible = n_el, n_sig = n_f, s_index = S,
-       n_up = sum(flag & cnt_last / sum(cnt_last) > cnt_first / sum(cnt_first)),
-       n_down = sum(flag & cnt_last / sum(cnt_last) < cnt_first / sum(cnt_first)),
-       sameness = if (!fix_base && n_el > 0)
-         sppt_sameness(S, n_f, n_el, alpha, tau = tau),
-       similarity = if (similarity && n_el > 0 && sum(cnt_first) > 0 &&
-                        sum(cnt_last) > 0)
-         similarity_search(cnt_first, cnt_last, name_first, name_last,
-                           alpha = alpha, B = B, level = similarity_level,
-                           fix_base = fix_base))
+       n_up = sum(flag & up), n_down = sum(flag & down),
+       dir = dir,
+       cluster_id = if (!is.null(cl)) cl$significant,
+       clusters = if (!is.null(cl)) cluster_summary(cl, dir),
+       cluster_note = cl_note,
+       sameness = if (n_el > 0 && (perm || !fix_base))
+         sppt_sameness(S, n_f, n_el, alpha, tau = tau,
+                       flag_rates = att),
+       similarity = if (similarity && n_el > 0 && ok) {
+         if (perm) {
+           if (fix_base)
+             similarity_perm(cnt_first, cnt_last, elig, name_first,
+                             name_last, alpha, p_type, "known",
+                             q = cnt_first / sum(cnt_first),
+                             observed_name = name_last)
+           else similarity_perm(cnt_first, cnt_last, elig, name_first,
+                                name_last, alpha, p_type)
+         } else {
+           similarity_search(cnt_first, cnt_last, name_first, name_last,
+                             alpha = alpha, B = B, level = similarity_level,
+                             fix_base = fix_base)
+         }
+       })
 }
 
 first_last_lines <- function(fl, rule = TRUE) {
@@ -1345,6 +1498,10 @@ first_last_lines <- function(fl, rule = TRUE) {
     field_lines("", sprintf("%d units %s > %s", fl$n_down, fl$base_name,
                             fl$test_name)),
     if (!is.null(fl$similarity)) similarity_lines(fl$similarity) else "")
+  if (!is.null(fl$clusters))
+    out <- paste0(out, cluster_lines(fl$clusters, fl$base_name, fl$test_name))
+  if (!is.null(fl$cluster_note))
+    out <- paste0(out, field_lines("Clusters", fl$cluster_note))
   sm <- fl$sameness
   if (!is.null(sm) && !is.na(sm$p_value))
     out <- paste0(out, field_lines("Sameness", sprintf(

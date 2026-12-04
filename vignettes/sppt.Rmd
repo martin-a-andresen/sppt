@@ -36,7 +36,6 @@ res <- sppt(
   data      = vancouver_ct,
   group_col = "id",
   count_col = c("BNER2003", "BNER2025"),
-  B         = 999,
   alpha     = 0.05,
   seed      = 42,
   create_maps = FALSE
@@ -46,17 +45,18 @@ res <- sppt(
 The console report gives:
 
 * **lambda_min**, the mean number of events per unit in the rarer pattern,
-  which governs power, and the decision tier that follows from it;
+  which governs power, and what it means for unit-level power;
 * the **robust S index**, the share of units (not empty in both years) whose
   share of events did not change significantly;
 * the **sameness test**, which asks whether that S index is lower than two
   realisations of one process would give;
 * with `similarity = TRUE`, **S_D**, the degree of similarity: one minus the
-  smallest share of events that would have to move for a retest to find the
+  smallest share of events that would have to move for the test to find the
   patterns the same, with the number of events for each pattern;
 * the **arrangement test**, Moran's I on the signed evidence surface, which
   asks whether the differences cluster in space;
-* the **confidence tiers** of the flagged units (core, edge, outside);
+* the **cluster test**, which asks whether clusters of flagged units are
+  larger than false positives alone produce on this map;
 * a **two-way verdict** that reads the count and arrangement results
   together.
 
@@ -74,33 +74,47 @@ significant.
 table(res$sig_pvalue_dir, useNA = "ifany")
 ```
 
-The p-value is the bounded Monte Carlo form $p = (1 + r)/(B + 1)$, so it is
-never exactly zero; with `B = 999` the smallest possible value is 0.001.
-The default, `B = "auto"`, uses 4999 replicates at `alpha = 0.05`, more at
-smaller `alpha` or under a correction.
+The p-values are permutation p-values. If the two patterns come from one
+spatial process, the labels of the pooled events (2003 or 2025) are
+exchangeable, and the number of 2025 events in a unit, given its pooled
+count and the two totals, is hypergeometric. Each unit's two-sided p-value
+follows exactly from that distribution, so no resampling is needed and the
+result is the same on every run. The test holds its error rate when the two
+patterns differ greatly in size, and a unit with very few events cannot be
+flagged. By default these are mid-p values, which bring each unit's false
+positive rate close to `alpha`; `pvalue_type = "exact"` gives exact
+p-values, which keep it below `alpha`.
+
+The bootstrap p-values of version 1.1.0 and earlier remain available with
+`method = "bootstrap"`. They are calibrated only when the two patterns are
+of similar size, within about 2:1.
 
 ## Sameness and degree of similarity
 
-S tests sameness: is S lower than the 1 - alpha that two realisations of one
-process give? It does not say how far apart two different patterns are. S_D
-does, in events. It is one minus the smallest share of events that would
-have to be redistributed within one pattern for a retest of the two patterns
-to give S >= 1 - alpha with probability 0.95. Each unit is moved inside its
-bootstrap interval with enough margin that a retest does not flag it again,
-the intervals are recomputed at the moved shares, and the margin is the
-smallest that gives that probability. Moving a pattern changes its own
-sampling variance, so the two directions differ; S_D uses the smaller.
+S tests sameness: is S lower than two realisations of one process would
+give? The probability that each unit is flagged by chance is known exactly
+from its permutation distribution, and it is below `alpha` in units with
+few events, so the number of units flagged by chance follows a
+Poisson-binomial distribution, which the sameness test uses.
 
-It takes extra bootstraps, so it is off by default. Run `sppt()` with
-`similarity = TRUE`, or compute it afterwards:
+S does not say how far apart two different patterns are. S_D does, in
+events. It is one minus the smallest share of events that would have to be
+redistributed within one pattern for the test to give S >= 1 - alpha. Each
+flagged unit's count is changed by the smallest amount that raises its
+p-value above `alpha`, up to `floor(alpha * n)` units may stay flagged (the
+ones that would need the most events), and the pattern's total is kept. The
+two directions differ because the totals differ; S_D uses the smaller.
+
+It is off by default. Run `sppt()` with `similarity = TRUE`, or compute it
+afterwards:
 
 ```{r similarity}
-sppt_similarity(res, seed = 1)
+sppt_similarity(res)
 ```
 
-The share depends on power: with few events per unit the intervals are wide
-and less has to move, so S_D at a fine scale is not comparable with S_D at a
-coarse one.
+The share depends on power: with few events per unit more differences are
+within chance and less has to move, so S_D at a fine scale is not comparable
+with S_D at a coarse one.
 
 ## Testing against a random distribution
 
@@ -113,12 +127,14 @@ uses it as the exposure.
 
 ```{r random}
 res_r <- sppt(vancouver_ct, group_col = "id", count_col = "BNER2021",
-              B = 999, seed = 42, verbose = FALSE, create_maps = FALSE)
+              seed = 42, verbose = FALSE, create_maps = FALSE)
 table(res_r$sig_pvalue_dir, useNA = "ifany")
 ```
 
-Positive differences mark tracts with more residential burglary than a random
-allocation in proportion to area would give. With `similarity = TRUE`, S_D
+Each tract's count is binomial under the random allocation, and its p-value
+is computed exactly in the same way. Positive differences mark tracts with
+more residential burglary than a random allocation in proportion to area
+would give. With `similarity = TRUE`, S_D
 gives the share of burglaries that would have to move for the pattern to be
 indistinguishable from that random allocation.
 
@@ -145,43 +161,61 @@ Either can use `random_by` to change that, for example to a population column.
 g <- sppt_gini_test(vancouver_ct, "BNEC2021", R = 499, seed = 1)
 ```
 
+## Counts rather than shares
+
+The share test asks whether each unit kept its share of the events. With
+`compare = "counts"` the test asks whether it kept its number of events.
+Given a unit's events in the two patterns, the later count is binomial with
+probability 1/2 when the expected counts are equal, and each p-value is
+computed exactly. Residential burglary fell between 2003 and 2025, so many
+tracts lost events while keeping their share:
+
+```{r counts}
+res_n <- sppt(vancouver_ct, group_col = "id",
+              count_col = c("BNER2003", "BNER2025"), compare = "counts",
+              seed = 42, verbose = FALSE, create_maps = FALSE)
+table(shares = res$sig_pvalue_dir, counts = res_n$sig_pvalue_dir)
+```
+
+S_D is not defined for counts, because the totals are not held fixed.
+
 ## Reading the map at fine scales
 
 At census tracts most flagged units are trustworthy individually. At finer
-units, power falls and false discoveries rise, but the errors behave
-differently: false positives are scattered, while genuine differences hold
-together. Two tools use that.
-
-**Confidence tiers.** Each flagged unit is placed in a tier: *core* if it
-lies inside a local Moran cluster of the same direction, *edge* if it
-borders a core unit with the same sign, and *outside* otherwise. All three
-are significant at `alpha`; the tiers rank how much to trust them.
-
-```{r tiers}
-res_da <- sppt(vancouver_da, group_col = "id",
-               count_col = c("BNER2021", "BNEC2021"),
-               B = 999, seed = 42, verbose = FALSE, create_maps = FALSE)
-table(res_da$confidence_tier, res_da$sig_pvalue_dir)
-```
-
-```{r tier-map, fig.height = 6}
-plot(res_da, "tiers")
-```
-
-**Cluster test.** `sppt_clusters()` groups flagged units into clusters and
-compares their sizes with the clusters that false positives alone form on
-the same map. A cluster above the ceiling is a pattern chance is unlikely to
-produce, even where its individual units are uncertain.
+units, power falls and false discoveries rise, because a fixed number of
+events is divided among more units. The errors behave differently, though:
+false positives are scattered, while genuine differences hold together.
+The cluster test uses that. It groups flagged units into clusters, within
+each direction of difference, and compares their sizes with the clusters
+that false positives alone form on the same map. A cluster above the
+ceiling is a pattern chance is unlikely to produce, even where its
+individual units are uncertain. `sppt()` runs it by default and outlines
+the clusters beyond chance on the p-value map; every outlined unit is a
+flagged unit.
 
 ```{r clusters}
-sppt_clusters(res_da, rule = "one_gap", nsim = 499, seed = 1)
+res_da <- sppt(vancouver_da, group_col = "id",
+               count_col = c("BNER2021", "BNEC2021"),
+               seed = 42, verbose = FALSE, create_maps = FALSE)
+table(res_da$cluster_id, res_da$sig_pvalue_dir)
+```
+
+```{r cluster-map, fig.height = 6}
+plot(res_da, "pvalue")
+```
+
+`sppt_clusters()` runs the test with other settings, for example the
+contiguous rule, which joins only units that touch:
+
+```{r clusters-contiguous}
+sppt_clusters(res_da, rule = "contiguous", nsim = 499, seed = 1)
 ```
 
 ## Maps
 
-With `create_maps = TRUE` (the default), `sppt()` prints a difference map, a
-significance map and, with the arrangement test, a confidence tier map, and
-stores them on the result. `sppt_map()` and `plot()` redraw them, with the
+With `create_maps = TRUE` (the default), `sppt()` prints a difference map and
+a significance map with the clusters beyond chance outlined, and stores them
+on the result. `sppt_map()` and `plot()` redraw them, with the
 legend, north arrow and scale bar wherever suits your study area.
 
 ```{r map}
@@ -223,18 +257,27 @@ res <- sppt(
   data               = vancouver_ct,
   group_col          = "id",
   count_col          = c("BNER2003", "BNER2025"), # base, then test
-  B                  = "auto",  # replicates, chosen from alpha and correction
+  method             = "permutation", # or "bootstrap" (sppt 1.1.0)
+  compare            = "shares",  # or "counts"
+  pvalue_type        = "auto",  # mid-p; exact under a correction
+  B                  = "auto",  # bootstrap replicates (bootstrap, CI)
   seed               = NULL,    # set for reproducible results
   alpha              = 0.05,    # unit-level significance level
-  calculate_pvalues  = TRUE,    # bootstrap p-values
+  calculate_pvalues  = TRUE,    # unit p-values
   sameness_tau       = 0.05,    # significance level of the sameness test
   arrangement        = TRUE,    # Moran's I on the signed evidence surface
   nsim_moran         = 999,     # permutations for global Moran's I
+  clusters           = TRUE,    # cluster test, outlined on the p-value map
+  cluster_rule       = "one_gap", # or "contiguous"
+  cluster_nsim       = 999,     # null draws for the cluster test
   correction         = "none",  # or "BY", "BH", "bonferroni", ...
   calculate_ci       = FALSE,   # also compute marginal CI overlap (2009)
   conf_level         = 0.85,    # CI level; about alpha = 0.05
-  fix_base           = FALSE,   # TRUE = do not bootstrap the base pattern
+  fix_base           = FALSE,   # TRUE = treat the base shares as known
+  random_by          = "exposure", # random allocation: area or length
   use_percentages    = TRUE,    # percentages (0-100) rather than proportions
+  similarity         = FALSE,   # S_D
+  similarity_level   = 0.95,    # S_D, bootstrap p-values only
   verbose            = TRUE,    # print the console report
   create_maps        = TRUE,    # build, print and store the maps
   map_crs            = NULL,    # CRS for the maps; NULL keeps that of data
@@ -250,7 +293,7 @@ res <- sppt(
 ### Confidence interval overlap
 
 The original test (Andresen 2009) compared bootstrap confidence intervals.
-`calculate_ci = TRUE` adds that method alongside the p-values, using the same
+`calculate_ci = TRUE` adds that method alongside the p-values, using `B`
 bootstrap replicates. Two marginal intervals at the default
 `conf_level = 0.85` fail to overlap when the difference exceeds about 2.04
 standard errors, which corresponds to a two-sample test at about
@@ -258,22 +301,28 @@ standard errors, which corresponds to a two-sample test at about
 
 ### Multiple testing corrections
 
-None is applied by default. At fine scales corrections remove most of the
-power, and at coarse scales a stricter `alpha` does much the same job. Where
-a list of units with controlled error is wanted, `correction = "BY"` controls
-the false discovery rate under any dependence between units. Raw p-values
-stay in `pvalue`, adjusted ones go in `pvalue_adj`, and the sameness test is
-not reported, because chance flags are no longer binomial with rate `alpha`.
+None is applied by default. Corrections applied to exact p-values control
+the false discovery rate, but at fine scales they remove most of the power,
+and the cluster test addresses the map-level question instead. Where a list
+of units with controlled error is wanted, `correction = "BY"` controls the
+false discovery rate under any dependence between units. Under a correction
+the p-values are exact rather than mid-p, because a correction needs valid
+p-values. Raw p-values stay in `pvalue`, adjusted ones go in `pvalue_adj`,
+and the sameness test is not reported, because the number of units flagged
+by chance no longer follows from the unit tests alone.
 
-A correction needs many replicates: the smallest attainable p-value,
-1/(B + 1), must survive it. `B = "auto"` takes care of this, and computes
-large numbers of replicates in blocks so that memory stays modest.
+With `method = "bootstrap"` a correction needs many replicates: the
+smallest attainable p-value, 1/(B + 1), must survive it. `B = "auto"` takes
+care of this, and computes large numbers of replicates in blocks so that
+memory stays modest.
 
 ### Fixed base
 
-`fix_base = TRUE` treats the base pattern as known rather than sampled. That
-suits a comparison against a theoretical or population distribution, but the
-test is then asymmetric, and the sameness test is not reported.
+`fix_base = TRUE` treats the base pattern's shares as known rather than
+sampled: each unit's test count is compared with a binomial distribution at
+the base share. That suits a comparison against a theoretical or population
+distribution, but the test is then asymmetric. A known distribution can
+also be given as an exposure column with `random_by`.
 
 ## References
 
@@ -284,3 +333,6 @@ A nonparametric Monte Carlo approach. *Applied Geography*, 29(3), 333-345.
 Andresen, M.A. (2016). An area-based nonparametric spatial point pattern
 test: The test, its applications, and the future. *Methodological
 Innovations*, 9, Article 12. <doi:10.1177/2059799116630659>
+
+Lancaster, H.O. (1961). Significance tests in discrete distributions.
+*Journal of the American Statistical Association*, 56(294), 223-234.

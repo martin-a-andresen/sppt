@@ -1,24 +1,46 @@
 test_that("longitudinal p-values are bounded and trends are classified", {
+  rb <- sppt_longitudinal(vancouver_ct, group_col = "id",
+                          count_col = paste0("BNER", 2003:2010),
+                          method = "bootstrap", B = 99, seed = 1,
+                          verbose = FALSE, create_maps = FALSE,
+                          create_time_plot = FALSE, clusters = FALSE)
+  pm <- attr(rb, "pvalue_matrix")[, -1]
+  expect_true(all(pm >= 1 / 100 & pm <= 1))
   res <- sppt_longitudinal(vancouver_ct, group_col = "id",
                            count_col = paste0("BNER", 2003:2010),
                            B = 99, seed = 1, verbose = FALSE,
-                           create_maps = FALSE, create_time_plot = FALSE)
+                           create_maps = FALSE, create_time_plot = FALSE,
+                           cluster_nsim = 99)
   pm <- attr(res, "pvalue_matrix")[, -1]
-  expect_true(all(pm >= 1 / 100 & pm <= 1))
+  expect_true(all(is.na(pm) | (pm > 0 & pm <= 1)))
+  # Envelopes do not depend on the method
+  expect_equal(res$BNER2005_L, rb$BNER2005_L)
   expect_true(all(res$BNER_Trend_p %in% c(-2L, -1L, 0L, 1L, 2L)))
   expect_true(all(c("BNER_intervals_overlap_p", "BNER_Linear_bt",
-                    "BNER2003_L", "BNER2003_U") %in% names(res)))
-  # Linear trends: 7 envelope maps and 8 p-value maps
-  expect_length(sppt_map(res), 15L)
+                    "BNER2003_L", "BNER2003_U", "BNER_fl_dir",
+                    "BNER_fl_cluster") %in% names(res)))
+  # Linear trends: 7 envelope maps, 8 p-value maps, first against last
+  expect_length(sppt_map(res), 16L)
+  expect_true("p_first_last" %in% names(sppt_map(res)))
+  # Flagged units only inside the outlined clusters
+  inside <- !is.na(res$BNER_fl_cluster)
+  expect_true(all(res$BNER_fl_dir[inside] != 0L))
 })
 
 test_that("fix_base runs through the p-value step", {
   res <- suppressWarnings(sppt_longitudinal(
     vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2007),
-    B = 99, seed = 1, fix_base = TRUE, verbose = FALSE,
-    create_maps = FALSE, create_time_plot = FALSE))
+    method = "bootstrap", B = 99, seed = 1, fix_base = TRUE,
+    verbose = FALSE, create_maps = FALSE, create_time_plot = FALSE,
+    clusters = FALSE))
   expect_equal(res$BNER2003_L, res$BNER2003_U)
   expect_false(anyNA(attr(res, "pvalue_matrix")[, -1]))
+  rp <- suppressWarnings(sppt_longitudinal(
+    vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2007),
+    B = 99, seed = 1, fix_base = TRUE, verbose = FALSE,
+    create_maps = FALSE, create_time_plot = FALSE, clusters = FALSE))
+  expect_equal(rp$BNER2003_L, rp$BNER2003_U)
+  expect_false(is.null(attr(rp, "first_last")$sameness))
 })
 
 test_that("envelope bounds follow the rows of data, not sorted IDs", {
@@ -64,7 +86,7 @@ test_that("the p-value average index is a share of the T - 1 test periods", {
                            B = 99, seed = 1, verbose = FALSE,
                            create_maps = FALSE, create_time_plot = FALSE)
   pm <- attr(res, "pvalue_matrix")[, -1]
-  share <- rowMeans(pm <= 0.05)
+  share <- rowSums(pm <= 0.05, na.rm = TRUE) / ncol(pm)
   expect_equal(res$BNER_prop_sig_p, share)
   expect_equal(res$BNER_max_overlap_proportion_p, 1 - share)
   expect_equal(attr(res, "si_average_p"), mean(1 - share))
@@ -74,26 +96,51 @@ test_that("first against last matches sppt() on the same two periods", {
   res <- sppt_longitudinal(vancouver_ct, group_col = "id",
                            count_col = paste0("BNER", 2003:2006),
                            B = 199, seed = 1, verbose = FALSE,
-                           create_maps = FALSE, create_time_plot = FALSE)
+                           create_maps = FALSE, create_time_plot = FALSE,
+                           cluster_nsim = 199)
   fl <- attr(res, "first_last")
   p <- attr(res, "pvalue_matrix")[, 4]
   elig <- !(vancouver_ct$BNER2003 == 0 & vancouver_ct$BNER2006 == 0)
-  expect_equal(fl$n_sig, sum(elig & p <= 0.05))
+  expect_equal(fl$n_sig, sum(elig & p <= 0.05, na.rm = TRUE))
   expect_equal(fl$s_index, 1 - fl$n_sig / sum(elig))
   d <- sppt(vancouver_ct, group_col = "id",
-            count_col = c("BNER2003", "BNER2006"), B = 199, seed = 1,
-            verbose = FALSE, create_maps = FALSE, arrangement = FALSE)
-  expect_equal(fl$n_eligible, attr(d, "sppt_summary")$n_eligible)
+            count_col = c("BNER2003", "BNER2006"), seed = 1,
+            verbose = FALSE, create_maps = FALSE, arrangement = FALSE,
+            similarity = TRUE, cluster_nsim = 199)
+  sd <- attr(d, "sppt_summary")
+  expect_equal(fl$n_eligible, sd$n_eligible)
+  expect_equal(fl$n_sig, sd$n_sig_pv)
+  expect_equal(fl$sameness$p_value, sd$sameness$p_value)
+  expect_equal(fl$sameness$method, "Poisson-binomial")
   expect_null(fl$similarity)
+  expect_false(is.null(fl$clusters))
   r2 <- sppt_longitudinal(vancouver_ct, group_col = "id",
                           count_col = paste0("BNER", 2003:2006),
                           B = 199, seed = 1, verbose = FALSE,
                           create_maps = FALSE, create_time_plot = FALSE,
-                          similarity = TRUE)
+                          similarity = TRUE, clusters = FALSE)
   sim <- attr(r2, "first_last")$similarity
   expect_equal(sim$directions$moved, c("BNER2003", "BNER2006"))
   expect_equal(sim$s_index_d, 1 - min(sim$directions$share))
+  expect_equal(sim$s_index_d, sd$similarity$s_index_d)
   expect_output(summary(r2), "S_D")
   expect_false(is.null(fl$sameness))
   expect_output(summary(res), "against BNER2006")
+})
+
+test_that("the count option compares counts with a binomial test", {
+  res <- sppt_longitudinal(vancouver_ct, group_col = "id",
+                           count_col = paste0("BNER", 2003:2005),
+                           use_percentages = FALSE, B = 99, seed = 1,
+                           verbose = FALSE, create_maps = FALSE,
+                           create_time_plot = FALSE, clusters = FALSE)
+  a <- vancouver_ct$BNER2003[3]
+  b <- vancouver_ct$BNER2005[3]
+  m <- a + b
+  k <- 0:m
+  f <- stats::dbinom(k, m, 0.5)
+  d <- abs(k - m / 2)
+  dx <- abs(b - m / 2)
+  mid <- sum(f[d > dx + 1e-9]) + sum(f[abs(d - dx) <= 1e-9]) / 2
+  expect_equal(unname(attr(res, "pvalue_matrix")[3, 3]), mid)
 })

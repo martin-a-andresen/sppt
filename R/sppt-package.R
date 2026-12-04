@@ -3,8 +3,11 @@
 #' Compares spatial distributions of events aggregated to areal units.
 #'
 #' * [sppt()] compares two patterns (a base and a test) unit by unit, using
-#'   bounded Monte Carlo bootstrap p-values and, optionally, marginal
-#'   confidence interval overlap.
+#'   exact permutation p-values (or, optionally, the bootstrap p-values of
+#'   earlier versions) and, optionally, marginal confidence interval overlap.
+#' * [sppt_clusters()] tests whether clusters of flagged units are larger
+#'   than false positives alone produce; [sppt()] outlines the clusters
+#'   beyond chance on its p-value map.
 #' * [sppt_longitudinal()] compares every period of a time series against the
 #'   first period and classifies unit-level trajectories.
 #' * [sppt_sameness()] tests a robust S index against sameness.

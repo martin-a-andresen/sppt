@@ -10,8 +10,11 @@ Compares spatial distributions of events aggregated to areal units.
 \details{
 \itemize{
 \item \code{\link[=sppt]{sppt()}} compares two patterns (a base and a test) unit by unit, using
-bounded Monte Carlo bootstrap p-values and, optionally, marginal
-confidence interval overlap.
+exact permutation p-values (or, optionally, the bootstrap p-values of
+earlier versions) and, optionally, marginal confidence interval overlap.
+\item \code{\link[=sppt_clusters]{sppt_clusters()}} tests whether clusters of flagged units are larger
+than false positives alone produce; \code{\link[=sppt]{sppt()}} outlines the clusters
+beyond chance on its p-value map.
 \item \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} compares every period of a time series against the
 first period and classifies unit-level trajectories.
 \item \code{\link[=sppt_sameness]{sppt_sameness()}} tests a robust S index against sameness.

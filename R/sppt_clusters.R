@@ -17,6 +17,9 @@
 #' cluster: the \eqn{k}-th largest observed cluster against the
 #' \eqn{k}-th largest null cluster.
 #'
+#' [sppt()] runs this test by default (`clusters = TRUE`, with the defaults
+#' below) and outlines the clusters beyond chance on its p-value map.
+#'
 #' @details
 #' **Cluster rules.** Under `rule = "contiguous"` flagged units join a
 #' cluster only if they share a border or a corner (queen contiguity). Under
@@ -84,6 +87,10 @@
 #'     the single-cluster ceiling.}
 #'   \item{`membership`}{Integer vector, one element per row of `result`,
 #'     giving the cluster of each flagged unit (`NA` for other units).}
+#'   \item{`significant`}{As `membership`, but only for units in clusters
+#'     beyond chance: the \eqn{k} largest clusters for the largest \eqn{k}
+#'     whose test holds. These are the clusters [sppt()] outlines on its
+#'     p-value map.}
 #'   \item{`ceiling`}{Data frame of the chance ceiling by number of clusters
 #'     required.}
 #'   \item{`tests`}{Data frame comparing the \eqn{k}-th largest observed
@@ -101,7 +108,7 @@
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
 #'             count_col = c("BNER2003", "BNER2025"),
-#'             B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+#'             seed = 42, verbose = FALSE, create_maps = FALSE)
 #' cl <- sppt_clusters(res, nsim = 199, seed = 1)
 #' cl
 #' cl$ceiling
@@ -125,17 +132,29 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
   if (!is.numeric(max_clusters) || length(max_clusters) != 1L ||
       max_clusters < 1)
     stop("`max_clusters` must be a positive integer.", call. = FALSE)
-  nsim <- as.integer(nsim)
-  max_clusters <- as.integer(max_clusters)
 
   s <- attr(result, "sppt_summary")
-  alpha <- s$alpha
   if (!is.null(s$correction) && s$correction != "none")
     warning("Units were flagged under a multiple testing correction, so ",
             "their null flagging rate is below alpha and the ceiling, ",
             "simulated at rate alpha, is conservative.", call. = FALSE)
 
-  dir_obs  <- result$sig_pvalue_dir
+  cluster_test(result, result$sig_pvalue_dir, s$alpha, rule = rule,
+               direction = direction, level = level, null_count = null_count,
+               max_clusters = as.integer(max_clusters),
+               nsim = as.integer(nsim), seed = seed,
+               base_name = s$base_name, test_name = s$test_name)
+}
+
+# The cluster test on any map of flags: `dir_obs` is 1 or -1 for a flagged
+# unit (its direction), 0 for an unflagged eligible unit and NA for a unit
+# that is not eligible. Shared by sppt_clusters(), sppt() and the first
+# against last comparison of sppt_longitudinal().
+cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
+                         direction = TRUE, level = 0.05,
+                         null_count = "fixed", max_clusters = 6L,
+                         nsim = 999L, seed = NULL, base_name = NULL,
+                         test_name = NULL) {
   eligible <- !is.na(dir_obs)
   n        <- length(dir_obs)
   n_elig   <- sum(eligible)
@@ -144,7 +163,7 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
   # neighbours of neighbours under the one-gap rule. Built once on the full
   # geometry, so a gap may be any unit, including one empty in both
   # patterns.
-  edges <- cluster_edges(result, rule)
+  edges <- cluster_edges(x, rule)
 
   # Observed clusters
   flag_obs <- eligible & dir_obs != 0L
@@ -177,10 +196,10 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
 
   # Ceiling: smallest size s with P(k-th largest chance cluster >= s) <= level
   ceiling_k <- vapply(seq_len(max_clusters), function(k) {
-    x <- null_sizes[, k]
-    for (sz in seq_len(max(x) + 1L))
-      if (mean(x >= sz) <= level) return(as.integer(sz))
-    as.integer(max(x) + 1L)
+    v <- null_sizes[, k]
+    for (sz in seq_len(max(v) + 1L))
+      if (mean(v >= sz) <= level) return(as.integer(sz))
+    as.integer(max(v) + 1L)
   }, integer(1))
   ceiling_df <- data.frame(n_clusters = seq_len(max_clusters),
                            min_size = ceiling_k)
@@ -206,17 +225,61 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
     p_value = vapply(k_test, function(k)
       (1 + sum(null_sizes[, k] >= obs$sizes[k])) / (nsim + 1), numeric(1)))
 
+  # Units in clusters beyond chance: the k largest clusters, for the largest
+  # k whose test holds
+  k_sig <- if (any(tests$exceeds)) max(which(tests$exceeds)) else 0L
+  significant <- obs$membership
+  significant[!is.na(significant) & significant > k_sig] <- NA_integer_
+
   structure(list(
-    clusters   = clusters,
-    membership = obs$membership,
-    ceiling    = ceiling_df,
-    tests      = tests,
-    settings   = list(rule = rule, direction = direction, alpha = alpha,
-                      null_count = null_count,
-                      level = level, nsim = nsim, n_units = n,
-                      n_eligible = n_elig, n_flagged = sum(flag_obs),
-                      base_name = s$base_name, test_name = s$test_name)),
+    clusters    = clusters,
+    membership  = obs$membership,
+    significant = significant,
+    ceiling     = ceiling_df,
+    tests       = tests,
+    settings    = list(rule = rule, direction = direction, alpha = alpha,
+                       null_count = null_count,
+                       level = level, nsim = nsim, n_units = n,
+                       n_eligible = n_elig, n_flagged = sum(flag_obs),
+                       n_significant = k_sig,
+                       base_name = base_name, test_name = test_name)),
     class = "sppt_clusters")
+}
+
+# Console line for the clusters found by sppt() and the first against last
+# comparison of sppt_longitudinal().
+cluster_lines <- function(cs, base_name, test_name) {
+  if (is.null(cs)) return("")
+  rule <- if (cs$rule == "one_gap") "one-gap rule" else "contiguity"
+  txt <- if (cs$n_clusters == 0L) {
+    sprintf(paste("none beyond chance (largest %d units; a single cluster",
+                  "needs %d; %s)"), cs$largest, cs$ceiling, rule)
+  } else {
+    sprintf("%d beyond chance (%s): %d units %s > %s, %d units %s > %s",
+            cs$n_clusters, rule, cs$n_up, test_name, base_name, cs$n_down,
+            base_name, test_name)
+  }
+  paste0(field_lines("Clusters", txt),
+         if (isTRUE(cs$corrected)) field_lines("", paste(
+           "flags are corrected, so the chance ceiling, simulated at",
+           "alpha, is conservative")) else "")
+}
+
+# Summary of a cluster test for the console and the result attributes.
+cluster_summary <- function(cl, dir_obs, corrected = FALSE) {
+  sig <- cl$significant
+  list(rule = cl$settings$rule, nsim = cl$settings$nsim,
+       n_clusters = cl$settings$n_significant,
+       n_up = sum(!is.na(sig) & dir_obs == 1L, na.rm = TRUE),
+       n_down = sum(!is.na(sig) & dir_obs == -1L, na.rm = TRUE),
+       largest = if (nrow(cl$clusters)) cl$clusters$size[1L] else 0L,
+       ceiling = cl$ceiling$min_size[1L], corrected = corrected)
+}
+
+# Cluster tests need neighbours, so polygons.
+is_polygon_layer <- function(x) {
+  gt <- unique(as.character(sf::st_geometry_type(x, by_geometry = TRUE)))
+  all(gt %in% c("POLYGON", "MULTIPOLYGON"))
 }
 
 #' @rdname sppt_clusters

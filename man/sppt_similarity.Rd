@@ -9,92 +9,94 @@ sppt_similarity(result, level = 0.95, tol = 5e-04, seed = NULL)
 \arguments{
 \item{result}{A result returned by \code{\link[=sppt]{sppt()}} with p-values.}
 
-\item{level}{Probability that a retest of the redistributed patterns
-gives \eqn{S \ge 1 - \alpha}. Default 0.95.}
+\item{level}{Bootstrap p-values only: probability that a retest of the
+redistributed patterns gives \eqn{S \ge 1 - \alpha}. Default 0.95.}
 
-\item{tol}{Bisection tolerance on the margin. Default 0.0005.}
+\item{tol}{Bootstrap p-values only: bisection tolerance on the margin.
+Default 0.0005.}
 
-\item{seed}{Optional seed for the bootstraps. Without one the current
-random-number stream is used, and then restored.}
+\item{seed}{Bootstrap p-values only: optional seed for the bootstraps.
+Without one the current random-number stream is used, and then
+restored.}
 }
 \value{
 A data frame with one row per direction (one row against a
-random distribution): \code{moved} (the pattern redistributed), \code{share} (the
-share of that pattern moved), \code{events} (the number of events moved),
-\code{margin} (the margin \eqn{q}) and \code{p_retest} (the probability that a
-retest gives \eqn{S \ge 1 - \alpha}). Attributes: \code{s_index_d}
-(\eqn{S_D}, one minus the smaller share), \code{level}, \code{alpha}, \code{B}, and
-\code{shares}, a list with the redistributed shares of each unit for each
+random distribution or with \code{fix_base = TRUE}): \code{moved} (the pattern
+redistributed), \code{share} (the share of that pattern moved) and \code{events}
+(the number of events moved), then, for permutation p-values,
+\code{flagged_left} (units left flagged) and \code{s_retest} (S of the
+redistributed counts), or, for bootstrap p-values, \code{margin} (the margin
+\eqn{q}) and \code{p_retest} (the probability that a retest gives
+\eqn{S \ge 1 - \alpha}). Attributes: \code{s_index_d} (\eqn{S_D}, one minus
+the smaller share), \code{alpha}, \code{method}, \code{level} and \code{B} (bootstrap only),
+and \code{shares}, a list with the redistributed shares of each unit for each
 direction (proportions, in the order of the units), which can be mapped
 against the observed shares to see where events move.
 }
 \description{
 \eqn{S_D} is one minus the smallest share of events that would have to be
 redistributed, within one pattern, for the two patterns to be considered
-the same: for a retest of the redistributed patterns to give
-\eqn{S \ge 1 - \alpha} with probability \code{level}. It is computed in both
-directions, moving the base pattern with the test pattern fixed and the
-reverse, and \eqn{S_D} uses the smaller share.
+the same: for the test applied to the redistributed patterns to give
+\eqn{S \ge 1 - \alpha}. It is computed in both directions, moving the base
+pattern with the test pattern held as observed and the reverse, and
+\eqn{S_D} uses the smaller share.
 
 \code{sppt_similarity()} computes it for an existing \code{\link[=sppt]{sppt()}} result. Running
 \code{\link[=sppt]{sppt()}} with \code{similarity = TRUE} computes it as part of the test, and
 \code{sppt_similarity()} then returns the stored values.
 }
 \details{
-\strong{What is redistributed.} Each pattern is treated as shares of its own
-total, at double precision, so a redistribution moves shares, and the
-number of events it represents is that share times the pattern's total.
-The pattern not being moved, and the totals, stay as observed.
+\strong{Permutation p-values} (the default). Each unit's permutation
+distribution is exact, so the redistribution is computed directly, with
+no resampling, and the result is the same on every run.
+\itemize{
+\item For each flagged unit, the smallest change in the moved pattern's count
+that raises the unit's p-value above \code{alpha} is found, trying counts one
+event at a time from the observed count towards the count of no
+difference. The unit's pooled count changes with it, and so does its
+distribution.
+\item \eqn{S \ge 1 - \alpha} allows up to \eqn{\lfloor \alpha n \rfloor} of
+the \eqn{n} eligible units to stay flagged, and the units left flagged
+are those whose correction would need the most events. Units with a
+surplus give up \eqn{E} events and units with a deficit gain \eqn{F},
+so the smallest redistribution moves \eqn{\max(E, F)} events of the
+moved pattern; which surpluses and deficits are left in place is chosen
+to make this as small as possible.
+\item The difference between \eqn{E} and \eqn{F} goes to, or comes from, the
+units left flagged, so the moved pattern keeps its total, and the test
+is applied again to the redistributed counts (\code{s_retest}).
+}
 
-\strong{When a unit stops differing.} A unit is flagged when its p-value,
-\eqn{(1 + r)/(B + 1)}, is at most \eqn{\alpha}, where \eqn{r} counts the
-centred bootstrap differences at least as large as the observed one. So a
-unit is not flagged exactly when its share difference is within a
-half-width given by its bootstrap distribution. Moving a unit only to that
-boundary is not enough: on a retest it is flagged about half the time,
-through Monte Carlo variation, and its interval narrows where the moved
-pattern loses events. Each unit is therefore moved until the share of
+The p-values are those of the uncorrected test: mid-p by default, or
+exact if \code{pvalue_type = "exact"} was given to \code{\link[=sppt]{sppt()}}.
+
+\strong{Bootstrap p-values} (\code{method = "bootstrap"}, as in sppt 1.1.0). A
+unit is not flagged when its share difference lies within a half-width
+given by its bootstrap distribution. Moving a unit only to that boundary
+is not enough: on a retest it is flagged about half the time, through
+Monte Carlo variation. Each unit is therefore moved until the share of
 bootstrap differences at least as large as its own reaches a margin
-\eqn{q \ge \alpha}, and the intervals are recomputed at the moved shares
-until they settle.
-
-\strong{The minimum.} For a given margin, the over-represented units must give
-up \eqn{E} and the under-represented units must gain \eqn{F}; the smallest
-redistribution moves \eqn{\max(E, F)}, the difference going to, or coming
-from, units with room inside their intervals.
-
-\strong{The retest.} At the moved shares, each unit's chance of being flagged
-on a retest is a binomial probability, from a separate bootstrap, so the
-number flagged has a Poisson-binomial distribution and the probability of
-\eqn{S \ge 1 - \alpha} follows exactly. The margin is the smallest
-\eqn{q}, found by bisection to within \code{tol}, at which that probability
-reaches \code{level}. A retest here means testing the redistributed patterns
-again, with the same totals and a new bootstrap.
+\eqn{q \ge \alpha}, the intervals are recomputed at the moved shares, and
+the margin is the smallest \eqn{q}, found by bisection to within \code{tol}, at
+which a retest with a new bootstrap gives \eqn{S \ge 1 - \alpha} with
+probability \code{level}. This takes roughly 30 to 80 bootstraps per
+direction, with \eqn{B} = 4999 or the larger number that \code{alpha} needs.
+The random-number state is restored afterwards.
 
 \strong{Properties.} \eqn{S_D} lies in [0, 1] and equals 1 when no
-redistribution is needed. The two directions differ because moving a
-pattern changes its own sampling variance, and with it the intervals. The
-redistribution needed depends on power: with few events per unit the
-intervals are wide and less has to move, so \eqn{S_D} at a fine scale is
-not comparable with \eqn{S_D} at a coarse one.
-
-The calculation always uses the uncorrected flags and
-\eqn{B} = 4999 or the larger number that \code{alpha} needs (as with
-\code{B = "auto"} without a correction), or \code{B} itself if a number was given
-and no correction was used. Against a random distribution only the
-observed pattern is moved. With \code{fix_base = TRUE} the base is not
-bootstrapped, as in the test. It takes roughly 30 to 80 bootstraps per
-direction: seconds for a hundred units, a few minutes for a thousand.
-The random-number state is restored afterwards, so the rest of the
-result is the same with or without it.
+redistribution is needed. The two directions differ because the totals
+differ and moving one pattern changes the pooled counts. The
+redistribution needed depends on power: with few events per unit more
+differences are within chance and less has to move, so \eqn{S_D} at a
+fine scale is not comparable with \eqn{S_D} at a coarse one. Against a
+random distribution, or with \code{fix_base = TRUE}, only the observed or
+test pattern is moved. The calculation always uses the uncorrected flags.
 }
 \examples{
-\donttest{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2021", "BNEC2021"), seed = 1,
             verbose = FALSE, create_maps = FALSE)
-sppt_similarity(res, seed = 1)
-}
+sppt_similarity(res)
 
 }
 \seealso{
