@@ -20,6 +20,7 @@ sppt_longitudinal(
   cluster_rule = c("one_gap", "contiguous"),
   cluster_nsim = 999L,
   calculate_pvalues = TRUE,
+  calculate_ci = FALSE,
   conf_level = 0.85,
   fix_base = FALSE,
   use_percentages = TRUE,
@@ -65,8 +66,9 @@ reproduces sppt 1.1.0 and Andresen (2026).}
 permutation p-value. Ignored for bootstrap p-values.}
 
 \item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
-bootstrap replicates for each period, for the envelopes and, with
-\code{method = "bootstrap"}, the p-values. \code{"auto"} chooses it from \code{alpha}
+bootstrap replicates for each period, for the envelopes
+(\code{calculate_ci = TRUE}) and, with \code{method = "bootstrap"}, the p-values.
+Not used otherwise. \code{"auto"} chooses it from \code{alpha}
 as in \code{\link[=sppt]{sppt()}}: 4999 at \code{alpha = 0.05}, 9999 at \code{alpha = 0.01}. With
 bootstrap p-values memory grows with the number of periods times units
 times \code{B}.}
@@ -102,9 +104,16 @@ units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
 
 \item{calculate_pvalues}{Logical. Compute p-values. Default \code{TRUE}.}
 
+\item{calculate_ci}{Logical. Also compute the bootstrap envelope results
+(see Description): the \verb{_L} and \verb{_U} columns, the envelope indices,
+trends, trend tables and maps, and the interval band on the time plot.
+Default \code{FALSE}, as in \code{\link[=sppt]{sppt()}}. With \code{method = "bootstrap"} and
+\code{calculate_ci = TRUE} the results of sppt 1.1.0 are reproduced in full.}
+
 \item{conf_level}{Numeric in (0, 1). Confidence level of the bootstrap
-envelopes. Default \code{0.85}: two marginal 85\% intervals fail to overlap
-when the difference exceeds about 2.04 standard errors, which
+envelopes (\code{calculate_ci = TRUE}). Default \code{0.85}: two marginal 85\%
+intervals fail to overlap when the difference exceeds about 2.04
+standard errors, which
 corresponds to a two-sample test at about \code{alpha = 0.05} (Andresen
 2026).}
 
@@ -145,8 +154,8 @@ classes are added until the GVF improves by less than this. Default
 
 \item{create_maps}{Logical. Build the maps and print them. Default \code{TRUE}.}
 
-\item{create_time_plot}{Logical. Plot total events per period with the
-summed envelope bounds. Default \code{TRUE}.}
+\item{create_time_plot}{Logical. Plot total events per period, with the
+summed envelope bounds when \code{calculate_ci = TRUE}. Default \code{TRUE}.}
 
 \item{export_dir}{Character. Directory for every export option. Required
 when any \verb{export_*} argument is \code{TRUE}; created if it does not exist.}
@@ -184,10 +193,10 @@ summary and the maps.}
 }
 \value{
 An \code{sf} object of class \code{sppt_long_result} containing the
-columns of \code{data} plus, for each
-period, \verb{<count_col>_L} and \verb{<count_col>_U} (envelope bounds) and, with
-p-values, \verb{pvalue_<count_col>} (\code{NA} for the base period). Unit-level
-results are named with \code{prefix}:
+columns of \code{data} plus, for each period, \verb{pvalue_<count_col>} (\code{NA} for
+the base period) and, with \code{calculate_ci = TRUE}, \verb{<count_col>_L} and
+\verb{<count_col>_U} (envelope bounds). Unit-level results are named with
+\code{prefix}; the envelope versions appear only with \code{calculate_ci = TRUE}:
 \describe{
 \item{\code{intervals_overlap}}{1 if all envelopes overlap (stable).}
 \item{\code{max_overlap_proportion}}{Largest share of periods whose envelopes
@@ -223,8 +232,10 @@ The comparison of the first and last periods is stored as
 cluster test and, with \code{similarity = TRUE}, the degree of similarity
 \eqn{S_D} (see \code{\link[=sppt]{sppt()}} and \code{\link[=sppt_similarity]{sppt_similarity()}}).
 The S indices, Jenks breaks, trend tables and p-value matrix are stored as
-attributes (for example \code{attr(x, "s_index_overlap")},
-\code{attr(x, "interval_table_linear")}, \code{attr(x, "pvalue_matrix")}). With
+attributes (for example \code{attr(x, "si_overlap_p")},
+\code{attr(x, "interval_table_p_linear")}, \code{attr(x, "pvalue_matrix")}, and
+with \code{calculate_ci = TRUE} \code{attr(x, "s_index_overlap")} and
+\code{attr(x, "interval_table_linear")}). With
 \code{create_maps = TRUE} the maps are stored as a named list of \code{ggplot}
 objects in \code{attr(x, "sppt_maps")}; use \code{\link[=sppt_map]{sppt_map()}} or \code{plot()} to redraw
 them with a different layout. \code{summary()} prints the S indices and trend
@@ -235,22 +246,18 @@ bootstrap p-values, given as \eqn{r/B}; \code{method = "bootstrap"} uses the
 bounded form \eqn{(1 + r)/(B + 1)}, as in \code{\link[=sppt]{sppt()}}, so no p-value is
 exactly zero. The bundled \code{vancouver_da} data have 1,016 dissemination
 areas, so results differ slightly from the 1,019 units analysed there.
-The envelope results do not depend on \code{method}.
+The envelope results (\code{calculate_ci = TRUE}) do not depend on \code{method}.
 }
 \description{
 Extends the spatial point pattern test to a time series of three or more
 periods (Andresen 2026). Every period is compared with the first period
 (the base), and each unit's trajectory is classified.
 
-Two parallel sets of results are produced:
+Two sets of results can be produced:
 \itemize{
-\item \strong{Envelope results.} Bootstrap confidence intervals are computed for
-every unit and period. A unit is stable when its intervals overlap in all
-periods; the largest set of mutually overlapping periods gives a
-partial-stability measure. Trends are fitted only for units that are not
-stable.
-\item \strong{P-value results} (\code{calculate_pvalues = TRUE}). Each period is tested
-against the base, unit by unit, with the p-values of \code{\link[=sppt]{sppt()}}: by
+\item \strong{P-value results} (\code{calculate_pvalues = TRUE}, the default). Each
+period is tested against the base, unit by unit, with the p-values of
+\code{\link[=sppt]{sppt()}}: by
 default permutation p-values (mid-p), computed exactly from each unit's
 permutation distribution, or, with \code{method = "bootstrap"}, the bounded
 Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
@@ -263,6 +270,14 @@ is binomial with probability 1/2 under equal expected counts. A unit is
 stable when no period is significant at \code{alpha}; trends are fitted only
 for units with at least one significant period. Units with no events in
 either period of a comparison get \code{NA}.
+\item \strong{Envelope results} (\code{calculate_ci = TRUE}; off by default, as in
+\code{\link[=sppt]{sppt()}}). Bootstrap confidence intervals are computed for every unit
+and period. A unit is stable when its intervals overlap in all periods;
+the largest set of mutually overlapping periods gives a
+partial-stability measure. Trends are fitted only for units that are
+not stable. The envelope columns, indices, trend tables and maps, and
+the interval band on the time plot, appear only with
+\code{calculate_ci = TRUE}.
 }
 
 \strong{First against last period.} With p-values, the first and last
@@ -287,7 +302,7 @@ as sustained zeros.
 \donttest{
 res <- sppt_longitudinal(vancouver_ct, group_col = "id",
                          count_col = paste0("BNER", 2003:2025),
-                         B = 199, seed = 42, verbose = FALSE,
+                         seed = 42, verbose = FALSE,
                          create_maps = FALSE, create_time_plot = FALSE)
 table(res$BNER_Trend_p)
 attr(res, "si_overlap_p")

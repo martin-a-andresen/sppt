@@ -5,15 +5,11 @@
 #' periods (Andresen 2026). Every period is compared with the first period
 #' (the base), and each unit's trajectory is classified.
 #'
-#' Two parallel sets of results are produced:
+#' Two sets of results can be produced:
 #'
-#' * **Envelope results.** Bootstrap confidence intervals are computed for
-#'   every unit and period. A unit is stable when its intervals overlap in all
-#'   periods; the largest set of mutually overlapping periods gives a
-#'   partial-stability measure. Trends are fitted only for units that are not
-#'   stable.
-#' * **P-value results** (`calculate_pvalues = TRUE`). Each period is tested
-#'   against the base, unit by unit, with the p-values of [sppt()]: by
+#' * **P-value results** (`calculate_pvalues = TRUE`, the default). Each
+#'   period is tested against the base, unit by unit, with the p-values of
+#'   [sppt()]: by
 #'   default permutation p-values (mid-p), computed exactly from each unit's
 #'   permutation distribution, or, with `method = "bootstrap"`, the bounded
 #'   Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
@@ -26,6 +22,14 @@
 #'   stable when no period is significant at `alpha`; trends are fitted only
 #'   for units with at least one significant period. Units with no events in
 #'   either period of a comparison get `NA`.
+#' * **Envelope results** (`calculate_ci = TRUE`; off by default, as in
+#'   [sppt()]). Bootstrap confidence intervals are computed for every unit
+#'   and period. A unit is stable when its intervals overlap in all periods;
+#'   the largest set of mutually overlapping periods gives a
+#'   partial-stability measure. Trends are fitted only for units that are
+#'   not stable. The envelope columns, indices, trend tables and maps, and
+#'   the interval band on the time plot, appear only with
+#'   `calculate_ci = TRUE`.
 #'
 #' **First against last period.** With p-values, the first and last
 #' periods are also compared as two patterns, as [sppt()] would, on shares:
@@ -52,8 +56,9 @@
 #' @param pvalue_type `"auto"` (default, mid-p), `"mid"` or `"exact"`: the
 #'   permutation p-value. Ignored for bootstrap p-values.
 #' @param B `"auto"` (default) or an integer of at least 99: the number of
-#'   bootstrap replicates for each period, for the envelopes and, with
-#'   `method = "bootstrap"`, the p-values. `"auto"` chooses it from `alpha`
+#'   bootstrap replicates for each period, for the envelopes
+#'   (`calculate_ci = TRUE`) and, with `method = "bootstrap"`, the p-values.
+#'   Not used otherwise. `"auto"` chooses it from `alpha`
 #'   as in [sppt()]: 4999 at `alpha = 0.05`, 9999 at `alpha = 0.01`. With
 #'   bootstrap p-values memory grows with the number of periods times units
 #'   times `B`.
@@ -77,9 +82,15 @@
 #' @param prefix Character or `NULL`. Prefix for the output column names, so
 #'   that results for several crime types can sit in one object. `NULL`
 #'   (default) derives it from `count_col`, for example `"BNER_"`.
+#' @param calculate_ci Logical. Also compute the bootstrap envelope results
+#'   (see Description): the `_L` and `_U` columns, the envelope indices,
+#'   trends, trend tables and maps, and the interval band on the time plot.
+#'   Default `FALSE`, as in [sppt()]. With `method = "bootstrap"` and
+#'   `calculate_ci = TRUE` the results of sppt 1.1.0 are reproduced in full.
 #' @param conf_level Numeric in (0, 1). Confidence level of the bootstrap
-#'   envelopes. Default `0.85`: two marginal 85% intervals fail to overlap
-#'   when the difference exceeds about 2.04 standard errors, which
+#'   envelopes (`calculate_ci = TRUE`). Default `0.85`: two marginal 85%
+#'   intervals fail to overlap when the difference exceeds about 2.04
+#'   standard errors, which
 #'   corresponds to a two-sample test at about `alpha = 0.05` (Andresen
 #'   2026).
 #' @param fix_base Logical. If `TRUE`, the base period's observed shares are
@@ -102,8 +113,8 @@
 #'   classes are added until the GVF improves by less than this. Default
 #'   `0.05`.
 #' @param create_maps Logical. Build the maps and print them. Default `TRUE`.
-#' @param create_time_plot Logical. Plot total events per period with the
-#'   summed envelope bounds. Default `TRUE`.
+#' @param create_time_plot Logical. Plot total events per period, with the
+#'   summed envelope bounds when `calculate_ci = TRUE`. Default `TRUE`.
 #' @param export_dir Character. Directory for every export option. Required
 #'   when any `export_*` argument is `TRUE`; created if it does not exist.
 #' @param export_maps Logical. Save the maps in `export_dir`. Default `FALSE`.
@@ -126,10 +137,10 @@
 #'   `FALSE`.
 #'
 #' @return An `sf` object of class `sppt_long_result` containing the
-#'   columns of `data` plus, for each
-#'   period, `<count_col>_L` and `<count_col>_U` (envelope bounds) and, with
-#'   p-values, `pvalue_<count_col>` (`NA` for the base period). Unit-level
-#'   results are named with `prefix`:
+#'   columns of `data` plus, for each period, `pvalue_<count_col>` (`NA` for
+#'   the base period) and, with `calculate_ci = TRUE`, `<count_col>_L` and
+#'   `<count_col>_U` (envelope bounds). Unit-level results are named with
+#'   `prefix`; the envelope versions appear only with `calculate_ci = TRUE`:
 #' \describe{
 #'   \item{`intervals_overlap`}{1 if all envelopes overlap (stable).}
 #'   \item{`max_overlap_proportion`}{Largest share of periods whose envelopes
@@ -165,8 +176,10 @@
 #' cluster test and, with `similarity = TRUE`, the degree of similarity
 #' \eqn{S_D} (see [sppt()] and [sppt_similarity()]).
 #' The S indices, Jenks breaks, trend tables and p-value matrix are stored as
-#' attributes (for example `attr(x, "s_index_overlap")`,
-#' `attr(x, "interval_table_linear")`, `attr(x, "pvalue_matrix")`). With
+#' attributes (for example `attr(x, "si_overlap_p")`,
+#' `attr(x, "interval_table_p_linear")`, `attr(x, "pvalue_matrix")`, and
+#' with `calculate_ci = TRUE` `attr(x, "s_index_overlap")` and
+#' `attr(x, "interval_table_linear")`). With
 #' `create_maps = TRUE` the maps are stored as a named list of `ggplot`
 #' objects in `attr(x, "sppt_maps")`; use [sppt_map()] or `plot()` to redraw
 #' them with a different layout. `summary()` prints the S indices and trend
@@ -177,7 +190,7 @@
 #' bounded form \eqn{(1 + r)/(B + 1)}, as in [sppt()], so no p-value is
 #' exactly zero. The bundled `vancouver_da` data have 1,016 dissemination
 #' areas, so results differ slightly from the 1,019 units analysed there.
-#' The envelope results do not depend on `method`.
+#' The envelope results (`calculate_ci = TRUE`) do not depend on `method`.
 #'
 #' @references
 #' Andresen, M.A. (2026). Testing longitudinal change in spatial
@@ -190,7 +203,7 @@
 #' \donttest{
 #' res <- sppt_longitudinal(vancouver_ct, group_col = "id",
 #'                          count_col = paste0("BNER", 2003:2025),
-#'                          B = 199, seed = 42, verbose = FALSE,
+#'                          seed = 42, verbose = FALSE,
 #'                          create_maps = FALSE, create_time_plot = FALSE)
 #' table(res$BNER_Trend_p)
 #' attr(res, "si_overlap_p")
@@ -215,6 +228,7 @@ sppt_longitudinal <- function(data,
                                                       "contiguous"),
                               cluster_nsim        = 999L,
                               calculate_pvalues   = TRUE,
+                              calculate_ci        = FALSE,
                               conf_level          = 0.85,
                               fix_base            = FALSE,
                               use_percentages     = TRUE,
@@ -268,6 +282,14 @@ sppt_longitudinal <- function(data,
   if (!perm && pvalue_type != "auto")
     warning("`pvalue_type` applies to permutation p-values only; ",
             "bootstrap p-values are used as they are.", call. = FALSE)
+  for (a in c("calculate_pvalues", "calculate_ci")) {
+    v <- get(a)
+    if (!is.logical(v) || length(v) != 1L || is.na(v))
+      stop("`", a, "` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!calculate_pvalues && !calculate_ci)
+    stop("Nothing to compute: set `calculate_pvalues = TRUE` and/or ",
+         "`calculate_ci = TRUE`.", call. = FALSE)
   if (!is.numeric(cluster_nsim) || length(cluster_nsim) != 1L ||
       cluster_nsim < 99L)
     stop("`cluster_nsim` must be a single integer >= 99.", call. = FALSE)
@@ -369,8 +391,12 @@ sppt_longitudinal <- function(data,
   # ---------------------------------------------------------------------------
   boot_list <- vector("list", T_)
   keep_boot <- !perm && calculate_pvalues
+  run_boot  <- keep_boot || calculate_ci
+  boot_for  <- if (keep_boot && calculate_ci) "envelopes and p-values"
+               else if (keep_boot) "p-values" else "envelopes"
 
   for (i in seq_len(T_)) {
+    if (!run_boot) break
     obs_counts_i <- result[[count_col[i]]]
     obs_counts_i[is.na(obs_counts_i)] <- 0
     n_i <- sum(obs_counts_i)
@@ -380,18 +406,21 @@ sppt_longitudinal <- function(data,
       obs_i <- if (use_percentages) {
         if (n_i > 0) obs_counts_i / n_i * 100 else rep(0, N)
       } else obs_counts_i
-      result[[lower_cols[i]]] <- obs_i
-      result[[upper_cols[i]]] <- obs_i
+      if (calculate_ci) {
+        result[[lower_cols[i]]] <- obs_i
+        result[[upper_cols[i]]] <- obs_i
+      }
       if (keep_boot) boot_list[[i]] <- matrix(obs_i, nrow = N, ncol = B)
     } else if (n_i == 0) {
-      result[[lower_cols[i]]] <- 0
-      result[[upper_cols[i]]] <- 0
+      if (calculate_ci) {
+        result[[lower_cols[i]]] <- 0
+        result[[upper_cols[i]]] <- 0
+      }
       if (keep_boot) boot_list[[i]] <- matrix(0, nrow = N, ncol = B)
     } else {
       if (verbose)
-        message("Running ", B, " bootstrap samples (",
-                if (keep_boot) "envelopes and p-values" else "envelopes",
-                ") on ", n_i, " events for ", count_col[i], "...")
+        message("Running ", B, " bootstrap samples (", boot_for, ") on ",
+                n_i, " events for ", count_col[i], "...")
       if (!is.null(seed)) set.seed(seed + i - 1)
 
       # Expand events, build a sparse one-hot matrix, multiply by the
@@ -411,10 +440,12 @@ sppt_longitudinal <- function(data,
       }
       if (keep_boot) boot_list[[i]] <- group_values_i
 
-      result[[lower_cols[i]]] <- apply(group_values_i, 1, stats::quantile,
-                                       probs = lower_prob)
-      result[[upper_cols[i]]] <- apply(group_values_i, 1, stats::quantile,
-                                       probs = upper_prob)
+      if (calculate_ci) {
+        result[[lower_cols[i]]] <- apply(group_values_i, 1, stats::quantile,
+                                         probs = lower_prob)
+        result[[upper_cols[i]]] <- apply(group_values_i, 1, stats::quantile,
+                                         probs = upper_prob)
+      }
     }
   }
 
@@ -467,7 +498,9 @@ sppt_longitudinal <- function(data,
                        numeric(1))
 
   if (create_time_plot || export_time_plot) {
-    if (use_percentages) {
+    if (!calculate_ci) {
+      lower_bounds <- upper_bounds <- NULL
+    } else if (use_percentages) {
       lower_bounds <- vapply(seq_len(T_), function(i)
         sum(result[[lower_cols[i]]] / 100 * totals_vec[i], na.rm = TRUE),
         numeric(1))
@@ -491,22 +524,25 @@ sppt_longitudinal <- function(data,
                      main = paste(var_prefix, "Trend Over Time"),
                      pch = 19, col = "blue", xaxt = "n", ylim = y_limits,
                      cex = 1.2, lwd = 2)
-      graphics::lines(time_periods, lower_bounds, col = "red", lty = 2,
-                      lwd = 1.5)
-      graphics::lines(time_periods, upper_bounds, col = "red", lty = 2,
-                      lwd = 1.5)
+      if (calculate_ci) {
+        graphics::lines(time_periods, lower_bounds, col = "red", lty = 2,
+                        lwd = 1.5)
+        graphics::lines(time_periods, upper_bounds, col = "red", lty = 2,
+                        lwd = 1.5)
+      }
       graphics::axis(1, at = time_periods, labels = time_periods, las = 2,
                      cex.axis = 0.9)
       graphics::grid()
       graphics::text(time_periods, totals_vec,
                      labels = format(totals_vec, big.mark = ","),
                      pos = 3, cex = 0.7, col = "darkblue")
-      graphics::legend("topright",
-                       legend = c("Observed",
-                                  paste0(conf_level * 100, "% CI Bounds")),
-                       col = c("blue", "red"), lty = c(1, 2),
-                       lwd = c(2, 1.5), pch = c(19, NA), bty = "n",
-                       cex = 0.9)
+      if (calculate_ci)
+        graphics::legend("topright",
+                         legend = c("Observed",
+                                    paste0(conf_level * 100, "% CI Bounds")),
+                         col = c("blue", "red"), lty = c(1, 2),
+                         lwd = c(2, 1.5), pch = c(19, NA), bty = "n",
+                         cex = 0.9)
     }
     if (create_time_plot) draw_time_plot()
     if (export_time_plot) {
@@ -522,32 +558,38 @@ sppt_longitudinal <- function(data,
   # ---------------------------------------------------------------------------
   # Envelope overlap and sustained zeros
   # ---------------------------------------------------------------------------
-  say("Calculating overlap statistics...\n")
-  L_mat <- as.matrix(sf::st_drop_geometry(result)[, lower_cols, drop = FALSE])
-  U_mat <- as.matrix(sf::st_drop_geometry(result)[, upper_cols, drop = FALSE])
-  result[[pv("intervals_overlap")]] <- vapply(seq_len(N), function(r)
-    as.integer(max(L_mat[r, ], na.rm = TRUE) <= min(U_mat[r, ], na.rm = TRUE)),
-    integer(1))
-  result[[pv("max_overlap_proportion")]] <- vapply(seq_len(N), function(r) {
-    ms <- find_max_overlap_size(L_mat[r, ], U_mat[r, ])
-    if (ms <= 1) 0 else ms / T_
-  }, numeric(1))
+  if (calculate_ci) {
+    say("Calculating overlap statistics...\n")
+    L_mat <- as.matrix(sf::st_drop_geometry(result)[, lower_cols,
+                                                    drop = FALSE])
+    U_mat <- as.matrix(sf::st_drop_geometry(result)[, upper_cols,
+                                                    drop = FALSE])
+    result[[pv("intervals_overlap")]] <- vapply(seq_len(N), function(r)
+      as.integer(max(L_mat[r, ], na.rm = TRUE) <=
+                   min(U_mat[r, ], na.rm = TRUE)), integer(1))
+    result[[pv("max_overlap_proportion")]] <- vapply(seq_len(N), function(r) {
+      ms <- find_max_overlap_size(L_mat[r, ], U_mat[r, ])
+      if (ms <= 1) 0 else ms / T_
+    }, numeric(1))
+  }
 
+  # Sustained zeros depend on the counts only; stored under the envelope
+  # name and/or the p-value name below
   say("Calculating sustained zeros...\n")
   C_mat <- as.matrix(sf::st_drop_geometry(result)[, count_col, drop = FALSE])
-  if (T_ >= min_zero_streak) {
+  sus_zero <- if (T_ >= min_zero_streak) {
     last_idx <- (T_ - min_zero_streak + 1):T_
-    result[[pv("sustained_zero")]] <- vapply(seq_len(N), function(r)
+    vapply(seq_len(N), function(r)
       as.integer(sum(C_mat[r, ] > 0, na.rm = TRUE) > 0 &&
                    all(C_mat[r, last_idx] == 0)), integer(1))
   } else {
-    result[[pv("sustained_zero")]] <- 0L
+    rep(0L, N)
   }
+  if (calculate_ci) result[[pv("sustained_zero")]] <- sus_zero
 
   # ---------------------------------------------------------------------------
   # Trends (envelope-gated)
   # ---------------------------------------------------------------------------
-  say("Calculating trends...\n")
   Y_mat <- if (use_percentages) {
     sweep(C_mat, 2, ifelse(totals_vec > 0, totals_vec, 1), "/") * 100 *
       rep(totals_vec > 0, each = N)
@@ -557,11 +599,14 @@ sppt_longitudinal <- function(data,
   trend_cols <- c("Trend", "Trend_All", "Trend_Linear_Sig", "Linear_R2",
                   "Linear_b0", "Linear_bt", "Quad_R2", "Quad_b0", "Quad_bt",
                   "Quad_bt2", "Quad_Sig")
-  env <- fit_unit_trends(Y_mat, result[[pv("intervals_overlap")]] == 1,
-                         trend_type, trend_alpha)
-  for (nm in trend_cols) result[[pv(nm)]] <- env[[nm]]
-  result[[pv("Linear_bt_sig")]] <- ifelse(
-    result[[pv("Trend_Linear_Sig")]] == 0, NA, result[[pv("Linear_bt")]])
+  if (calculate_ci) {
+    say("Calculating trends...\n")
+    env <- fit_unit_trends(Y_mat, result[[pv("intervals_overlap")]] == 1,
+                           trend_type, trend_alpha)
+    for (nm in trend_cols) result[[pv(nm)]] <- env[[nm]]
+    result[[pv("Linear_bt_sig")]] <- ifelse(
+      result[[pv("Trend_Linear_Sig")]] == 0, NA, result[[pv("Linear_bt")]])
+  }
 
   # ---------------------------------------------------------------------------
   # P-values (each period vs the base)
@@ -699,7 +744,7 @@ sppt_longitudinal <- function(data,
     n_sig_t <- rowSums(is_sig[, -1L, drop = FALSE])
     result[[pv("max_overlap_proportion_p")]] <- 1 - n_sig_t / (T_ - 1L)
     result[[pv("prop_sig_p")]]               <- n_sig_t / (T_ - 1L)
-    result[[pv("sustained_zero_p")]]         <- result[[pv("sustained_zero")]]
+    result[[pv("sustained_zero_p")]]         <- sus_zero
 
     say("Calculating p-value trends...\n")
     pvt <- fit_unit_trends(Y_mat, result[[pv("intervals_overlap_p")]] == 1,
@@ -748,9 +793,10 @@ sppt_longitudinal <- function(data,
       combined  = share(either, keep))
     list(all = mk(rep(TRUE, N)), robust = mk(nonzero_mask))
   }
-  si_env <- index_set(result[[pv("intervals_overlap")]],
-                      result[[pv("max_overlap_proportion")]],
-                      result[[pv("sustained_zero")]], result[[pv("Trend")]])
+  si_env <- if (calculate_ci)
+    index_set(result[[pv("intervals_overlap")]],
+              result[[pv("max_overlap_proportion")]],
+              result[[pv("sustained_zero")]], result[[pv("Trend")]])
   si_p <- if (calculate_pvalues)
     index_set(result[[pv("intervals_overlap_p")]],
               result[[pv("max_overlap_proportion_p")]],
@@ -812,8 +858,8 @@ sppt_longitudinal <- function(data,
     rownames(lin) <- NULL
     list(linear = lin, quad = quadt)
   }
-  it_env <- interval_tables(pv("Trend_All"), pv("Trend_Linear_Sig"),
-                            pv("Trend"))
+  it_env <- if (calculate_ci)
+    interval_tables(pv("Trend_All"), pv("Trend_Linear_Sig"), pv("Trend"))
   it_p <- if (calculate_pvalues)
     interval_tables(pv("Trend_p_All"), pv("Trend_p_Linear_Sig"),
                     pv("Trend_p"))
@@ -847,7 +893,8 @@ sppt_longitudinal <- function(data,
       si_env = si_env, si_p = si_p, result = result, pv = pv, N = N,
       nonzero_obs = nonzero_obs, first_period = first_period,
       jenks_k = jenks_k, jenks_gvf_threshold = jenks_gvf_threshold,
-      it_env = it_env, it_p = it_p, calculate_pvalues = calculate_pvalues)
+      it_env = it_env, it_p = it_p, calculate_pvalues = calculate_pvalues,
+      calculate_ci = calculate_ci)
   if (verbose && !is.null(first_last))
     say(first_last_lines(first_last))
 
@@ -861,7 +908,7 @@ sppt_longitudinal <- function(data,
       write_long_tables(fp, time_periods, totals_vec, T_, trend_type,
                         use_percentages, conf_level, alpha, trend_alpha,
                         si_env, si_p, first_period, it_env, it_p,
-                        calculate_pvalues)
+                        calculate_pvalues, calculate_ci)
       say("Tables exported to:", fp, "\n\n")
     }, error = function(e)
       warning("Failed to export tables: ", conditionMessage(e), call. = FALSE))
@@ -870,18 +917,21 @@ sppt_longitudinal <- function(data,
   # ---------------------------------------------------------------------------
   # Attributes
   # ---------------------------------------------------------------------------
-  for (nm in names(si_env$all))
-    attr(result, paste0("s_index_", nm)) <- unname(si_env$all[[nm]])
-  for (nm in names(si_env$robust))
-    attr(result, paste0("robust_s_index_", nm)) <- unname(si_env$robust[[nm]])
+  if (calculate_ci) {
+    for (nm in names(si_env$all))
+      attr(result, paste0("s_index_", nm)) <- unname(si_env$all[[nm]])
+    for (nm in names(si_env$robust))
+      attr(result, paste0("robust_s_index_", nm)) <-
+        unname(si_env$robust[[nm]])
+    attr(result, "interval_table_linear") <- it_env$linear
+    attr(result, "interval_table_quad")   <- it_env$quad
+  }
   attr(result, "jenks_k")               <- jenks_k
   attr(result, "jenks_breaks")          <- jenks_brks
   attr(result, "jenks_gvf_threshold")   <- jenks_gvf_threshold
   attr(result, "use_percentages")       <- use_percentages
   attr(result, "min_zero_streak")       <- min_zero_streak
   attr(result, "trend_type")            <- trend_type
-  attr(result, "interval_table_linear") <- it_env$linear
-  attr(result, "interval_table_quad")   <- it_env$quad
   if (calculate_pvalues) {
     attr(result, "pvalue_matrix") <- pvalue_matrix
     attr(result, "alpha")         <- alpha
@@ -896,9 +946,11 @@ sppt_longitudinal <- function(data,
   }
   attr(result, "sppt_long_meta") <- list(
     prefix = prefix, trend_type = trend_type, alpha = alpha,
-    calculate_pvalues = calculate_pvalues, count_col = count_col,
+    calculate_pvalues = calculate_pvalues, calculate_ci = calculate_ci,
+    count_col = count_col,
     method = method, pvalue_type = if (perm) p_type else NULL,
-    conf_level = conf_level, trend_alpha = trend_alpha, B = B,
+    conf_level = if (calculate_ci) conf_level else NULL,
+    trend_alpha = trend_alpha, B = if (run_boot) B else NULL,
     sameness_tau = sameness_tau,
     n_units = N, nonzero_units = nonzero_obs, jenks_k = jenks_k,
     totals = stats::setNames(as.numeric(totals_vec), count_col))
@@ -1171,7 +1223,7 @@ print_long_report <- function(say, time_periods, totals_vec, T_, trend_type,
                               trend_alpha, si_env, si_p, result, pv, N,
                               nonzero_obs, first_period, jenks_k,
                               jenks_gvf_threshold, it_env, it_p,
-                              calculate_pvalues) {
+                              calculate_pvalues, calculate_ci = TRUE) {
   say("\n========================================\n")
   say("TOTAL COUNTS BY TIME PERIOD\n")
   say("========================================\n")
@@ -1185,8 +1237,10 @@ print_long_report <- function(say, time_periods, totals_vec, T_, trend_type,
   say(sprintf("Time Periods: %d\n", T_))
   say(sprintf("Trend Type: %s\n", tools::toTitleCase(trend_type)))
   say(if (use_percentages) "Using: Percentages\n" else "Using: Counts\n")
-  say(sprintf("Conf Level (CI): %.1f%%\n", conf_level * 100))
-  say(sprintf("Alpha (p-value): %.4g\n", alpha))
+  if (calculate_ci)
+    say(sprintf("Conf Level (CI): %.1f%%\n", conf_level * 100))
+  if (calculate_pvalues)
+    say(sprintf("Alpha (p-value): %.4g\n", alpha))
   say(sprintf("Trend Alpha (OLS): %.4g\n", trend_alpha))
   say("========================================\n")
 
@@ -1200,26 +1254,33 @@ print_long_report <- function(say, time_periods, totals_vec, T_, trend_type,
       say(sprintf("  %-34s %s\n", paste0("Robust ", labels[[nm]], ":"),
                   format(round(si$robust[[nm]], 4))))
   }
-  say("ENVELOPE-BASED INDICES (all locations):\n")
-  show_indices(si_env, long_index_labels(trend_type),
-               "ENVELOPE-BASED ROBUST INDICES (non-zero):")
-  if (calculate_pvalues) {
+  sep_line <- function(first) if (!first)
     say("----------------------------------------\n")
+  if (calculate_pvalues) {
     say(paste0("P-VALUE-BASED INDICES [alpha=", alpha, "] (all locations):\n"))
     show_indices(si_p, long_index_labels(trend_type, p = TRUE),
                  paste0("P-VALUE-BASED INDICES [alpha=", alpha,
                         "] (non-zero):"))
   }
+  if (calculate_ci) {
+    sep_line(!calculate_pvalues)
+    say("ENVELOPE-BASED INDICES (all locations):\n")
+    show_indices(si_env, long_index_labels(trend_type),
+                 "ENVELOPE-BASED ROBUST INDICES (non-zero):")
+  }
 
   show_counts <- function(x) for (nm in names(x))
     say(sprintf("%-41s %s\n", paste0(nm, ":"), format(x[[nm]])))
-  say("----------------------------------------\n")
-  say("ENVELOPE OBSERVATION COUNTS:\n")
-  show_counts(long_obs_counts(result, pv, trend_type, FALSE, N, nonzero_obs))
   if (calculate_pvalues) {
     say("----------------------------------------\n")
     say(paste0("P-VALUE OBSERVATION COUNTS [alpha=", alpha, "]:\n"))
     show_counts(long_obs_counts(result, pv, trend_type, TRUE, N, nonzero_obs))
+  }
+  if (calculate_ci) {
+    say("----------------------------------------\n")
+    say("ENVELOPE OBSERVATION COUNTS:\n")
+    show_counts(long_obs_counts(result, pv, trend_type, FALSE, N,
+                                nonzero_obs))
   }
   say("========================================\n\n")
 
@@ -1257,16 +1318,18 @@ print_long_report <- function(say, time_periods, totals_vec, T_, trend_type,
     }
     say("========================================\n\n")
   }
-  show_tables(it_env, "TREND BREAKDOWN BY BASELINE JENKS LEVEL")
   if (calculate_pvalues)
     show_tables(it_p, paste0("TREND_P BREAKDOWN BY BASELINE JENKS LEVEL [alpha=",
                              alpha, "]"))
+  if (calculate_ci)
+    show_tables(it_env, "TREND BREAKDOWN BY BASELINE JENKS LEVEL (ENVELOPES)")
 }
 
 write_long_tables <- function(fp, time_periods, totals_vec, T_, trend_type,
                               use_percentages, conf_level, alpha,
                               trend_alpha, si_env, si_p, first_period,
-                              it_env, it_p, calculate_pvalues) {
+                              it_env, it_p, calculate_pvalues,
+                              calculate_ci = TRUE) {
   con <- file(fp, "w")
   on.exit(close(con), add = TRUE)
   wl  <- function(...) writeLines(paste0(...), con)
@@ -1282,23 +1345,26 @@ write_long_tables <- function(fp, time_periods, totals_vec, T_, trend_type,
   wl("TOTAL COUNTS BY TIME PERIOD"); wl("")
   wcsv(data.frame(Period = time_periods, Total_Count = unname(totals_vec)))
   wl(""); wl("")
-  wl("LONGITUDINAL SPATIAL PATTERN STATISTICS (ENVELOPE)")
+  wl("LONGITUDINAL SPATIAL PATTERN STATISTICS")
   wl("Time Periods: ", T_)
   wl("Trend Type: ", tools::toTitleCase(trend_type))
   wl("Using: ", if (use_percentages) "Percentages" else "Counts")
-  wl("Conf Level (CI): ", conf_level * 100, "%")
-  wl("Alpha (p-value): ", alpha)
+  if (calculate_ci) wl("Conf Level (CI): ", conf_level * 100, "%")
+  if (calculate_pvalues) wl("Alpha (p-value): ", alpha)
   wl("Trend Alpha (OLS): ", trend_alpha)
-  wl("")
-  wcsv(si_frame(si_env, long_index_labels(trend_type)))
-  wl(""); wl("")
-  wl("TREND BREAKDOWN BY BASELINE JENKS LEVEL")
-  wl("(Based on ", first_period, ")"); wl("")
-  wl("--- LINEAR TREND RESULTS ---"); wl("")
-  wcsv(it_env$linear)
-  if (!is.null(it_env$quad)) {
-    wl(""); wl("--- QUADRATIC TREND RESULTS ---"); wl("")
-    wcsv(it_env$quad)
+  if (calculate_ci) {
+    wl(""); wl("")
+    wl("ENVELOPE-BASED STATISTICS"); wl("")
+    wcsv(si_frame(si_env, long_index_labels(trend_type)))
+    wl(""); wl("")
+    wl("TREND BREAKDOWN BY BASELINE JENKS LEVEL (ENVELOPES)")
+    wl("(Based on ", first_period, ")"); wl("")
+    wl("--- LINEAR TREND RESULTS ---"); wl("")
+    wcsv(it_env$linear)
+    if (!is.null(it_env$quad)) {
+      wl(""); wl("--- QUADRATIC TREND RESULTS ---"); wl("")
+      wcsv(it_env$quad)
+    }
   }
   if (calculate_pvalues) {
     wl(""); wl("")
@@ -1332,7 +1398,7 @@ write_long_tables <- function(fp, time_periods, totals_vec, T_, trend_type,
 #' \donttest{
 #' res <- sppt_longitudinal(vancouver_ct, group_col = "id",
 #'                          count_col = paste0("BNER", 2003:2010),
-#'                          B = 199, seed = 42, verbose = FALSE,
+#'                          seed = 42, verbose = FALSE,
 #'                          create_maps = FALSE, create_time_plot = FALSE)
 #' summary(res)
 #' }
@@ -1348,11 +1414,13 @@ summary.sppt_long_result <- function(object, ...) {
       if (is.null(v)) NA_real_ else v
     }, numeric(1)), nm)
   }
-  env_all <- idx("s_index_")
-  env_rob <- idx("robust_s_index_")
+  # Objects made before calculate_ci existed always have envelopes
+  has_ci  <- !identical(meta$calculate_ci, FALSE)
+  env_all <- if (has_ci) idx("s_index_") else NULL
+  env_rob <- if (has_ci) idx("robust_s_index_") else NULL
   p_all <- if (isTRUE(meta$calculate_pvalues)) idx("si_") else NULL
   p_rob <- if (isTRUE(meta$calculate_pvalues)) idx("robust_si_") else NULL
-  trend_env <- table(factor(object[[col("Trend")]]))
+  trend_env <- if (has_ci) table(factor(object[[col("Trend")]])) else NULL
   trend_p <- if (isTRUE(meta$calculate_pvalues))
     table(factor(object[[col("Trend_p")]])) else NULL
 
@@ -1369,9 +1437,16 @@ summary.sppt_long_result <- function(object, ...) {
       "bootstrap p-values (sppt 1.1.0)" else
         paste0("permutation, ", if (identical(meta$pvalue_type, "exact"))
           "exact p-values" else "mid-p")))
-  cat(field_lines("Bootstrap B", if (meth == "bootstrap") meta$B else
-    sprintf("%d (envelopes)", meta$B)))
-  cat(field_lines("Envelope level", sprintf("%.1f%%", meta$conf_level * 100)))
+  if (!is.null(meta$B)) {
+    uses <- c(if (has_ci) "envelopes",
+              if (meth == "bootstrap" && isTRUE(meta$calculate_pvalues))
+                "p-values")
+    cat(field_lines("Bootstrap B", sprintf("%d (%s)", meta$B,
+                                           paste(uses, collapse = " and "))))
+  }
+  if (has_ci)
+    cat(field_lines("Envelope level", sprintf("%.1f%%",
+                                              meta$conf_level * 100)))
   if (isTRUE(meta$calculate_pvalues))
     cat(field_lines("alpha", sprintf("%.3f", meta$alpha)))
   cat(field_lines("Trend", sprintf("%s, alpha = %.3f", meta$trend_type,
@@ -1387,11 +1462,13 @@ summary.sppt_long_result <- function(object, ...) {
     row("sustained zero", p_all["sustained"], p_rob["sustained"])
     row("combined", p_all["combined"], p_rob["combined"])
   }
-  cat("  Envelope indices\n")
-  row("stable (S)", env_all["overlap"], env_rob["overlap"])
-  row("average", env_all["average"], env_rob["average"])
-  row("sustained zero", env_all["sustained"], env_rob["sustained"])
-  row("combined", env_all["combined"], env_rob["combined"])
+  if (has_ci) {
+    cat("  Envelope indices\n")
+    row("stable (S)", env_all["overlap"], env_rob["overlap"])
+    row("average", env_all["average"], env_rob["average"])
+    row("sustained zero", env_all["sustained"], env_rob["sustained"])
+    row("combined", env_all["combined"], env_rob["combined"])
+  }
   cat(rule_line("-"))
   tab_text <- function(tb)
     paste(sprintf("%s: %d", names(tb), as.integer(tb)), collapse = ", ")
@@ -1401,13 +1478,13 @@ summary.sppt_long_result <- function(object, ...) {
     cat(rule_line("-"))
   }
   if (!is.null(trend_p)) cat(field_lines("Trend_p codes", tab_text(trend_p)))
-  cat(field_lines("Trend codes", tab_text(trend_env)))
+  if (!is.null(trend_env)) cat(field_lines("Trend codes", tab_text(trend_env)))
   cat(field_lines("", "see ?sppt_longitudinal for the trend codes"))
   cat(rule_line("="), "\n", sep = "")
 
   invisible(list(meta = meta, first_last = fl,
-                 indices = list(envelope = rbind(all = env_all,
-                                                 robust = env_rob),
+                 indices = list(envelope = if (has_ci)
+                                  rbind(all = env_all, robust = env_rob),
                                 pvalue = if (!is.null(p_all))
                                   rbind(all = p_all, robust = p_rob)),
                  trend = list(envelope = trend_env, pvalue = trend_p)))

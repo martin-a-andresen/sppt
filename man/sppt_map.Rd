@@ -20,7 +20,8 @@ sppt_map(
 \item{which}{Character vector of map names. \code{NULL} (default) returns every
 map available for the result. For \code{\link[=sppt]{sppt()}} results: \code{"difference"},
 \code{"pvalue"} and \code{"ci"}. For \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} results:
-\code{"overlap"}, \code{"s_index_average"}, \code{"sustained_zero"}, \code{"trend_all"},
+the envelope maps (with \code{calculate_ci = TRUE}) \code{"overlap"},
+\code{"s_index_average"}, \code{"sustained_zero"}, \code{"trend_all"},
 \code{"trend_linear_sig"}, \code{"linear_r2"}, \code{"linear_slope"}, \code{"quad_r2"},
 \code{"quad_trend"}, and the p-value versions \code{"p_overlap"},
 \code{"p_sig_proportion"}, \code{"p_sustained_zero"}, \code{"p_trend_all"},

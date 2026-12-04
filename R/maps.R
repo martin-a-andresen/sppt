@@ -16,7 +16,8 @@
 #' @param which Character vector of map names. `NULL` (default) returns every
 #'   map available for the result. For [sppt()] results: `"difference"`,
 #'   `"pvalue"` and `"ci"`. For [sppt_longitudinal()] results:
-#'   `"overlap"`, `"s_index_average"`, `"sustained_zero"`, `"trend_all"`,
+#'   the envelope maps (with `calculate_ci = TRUE`) `"overlap"`,
+#'   `"s_index_average"`, `"sustained_zero"`, `"trend_all"`,
 #'   `"trend_linear_sig"`, `"linear_r2"`, `"linear_slope"`, `"quad_r2"`,
 #'   `"quad_trend"`, and the p-value versions `"p_overlap"`,
 #'   `"p_sig_proportion"`, `"p_sustained_zero"`, `"p_trend_all"`,
@@ -444,69 +445,72 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
   maps <- list()
 
-  # -- Envelope maps --
-  maps$overlap <- finish(
-    fill_map(col("intervals_overlap")) +
-      ggplot2::scale_fill_manual(
-        values = c("0" = "black", "1" = "white"),
-        labels = c("0" = "No complete overlap", "1" = "Complete overlap"),
-        name = NULL) +
-      ggplot2::labs(title = "SPPT Output: No Overlap (Instability)"), left)
+  # -- Envelope maps (calculate_ci = TRUE; objects made before the option
+  # existed always have them) --
+  if (!identical(meta$calculate_ci, FALSE)) {
+    maps$overlap <- finish(
+      fill_map(col("intervals_overlap")) +
+        ggplot2::scale_fill_manual(
+          values = c("0" = "black", "1" = "white"),
+          labels = c("0" = "No complete overlap", "1" = "Complete overlap"),
+          name = NULL) +
+        ggplot2::labs(title = "SPPT Output: No Overlap (Instability)"), left)
 
-  maps$s_index_average <- finish(
-    fill_map(col("max_overlap_proportion"), discrete = FALSE) +
-      ggplot2::scale_fill_gradientn(
-        colours = c("black", "gray30", "gray50", "gray70", "gray90", "white"),
-        breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1.0), limits = c(0, 1),
-        name = NULL) +
-      bar + ggplot2::labs(title = "S-Index Average: Degree of Instability"),
-    right)
-
-  maps$sustained_zero <- finish(
-    fill_map(col("sustained_zero")) +
-      ggplot2::scale_fill_manual(
-        values = c("0" = "white", "1" = "black"),
-        labels = c("0" = "Active or always zero",
-                   "1" = "Sustained zero decline"),
-        name = NULL) +
-      ggplot2::labs(title = "Sustained Zero Events (Decline Only)"), left)
-
-  maps$trend_all <- finish(
-    fill_map(col("Trend_All")) +
-      ggplot2::scale_fill_manual(
-        values = c("-1" = "gray80", "0" = "white", "1" = "black"),
-        labels = c("-1" = "Decreasing", "0" = "No trend",
-                   "1" = "Increasing"),
-        name = NULL) +
-      ggplot2::labs(title = "Linear Trend Direction (All Observations)"),
-    left)
-
-  maps$trend_linear_sig <- finish(
-    fill_map(col("Trend_Linear_Sig")) +
-      ggplot2::scale_fill_manual(
-        values = c("-1" = "gray70", "0" = "white", "1" = "black"),
-        labels = c("-1" = "Sig Decreasing", "0" = "Not significant",
-                   "1" = "Sig Increasing"),
-        name = NULL) +
-      ggplot2::labs(title = "Significant Linear Trends"), left)
-
-  maps$linear_r2 <- finish(
-    fill_map(col("Linear_R2"), discrete = FALSE) + grey_r2 + bar +
-      ggplot2::labs(title = "Linear Trend R-squared"), right)
-
-  maps$linear_slope <- finish(
-    fill_map(col("Linear_bt_sig"), discrete = FALSE) +
-      slope_scale(slope_limit(rm[[col("Linear_bt_sig")]])) + bar +
-      ggplot2::labs(title = "Linear Trend Slope (Significant Only)"), right)
-
-  if (quad) {
-    maps$quad_r2 <- finish(
-      fill_map(col("Quad_R2"), discrete = FALSE) + grey_r2 + bar +
-        ggplot2::labs(title = "Quadratic Trend R-squared"), right)
-    maps$quad_trend <- finish(
-      fill_map(col("Trend")) + quad_scale +
-        ggplot2::labs(title = "Quadratic Trend Analysis: Significant Trends"),
+    maps$s_index_average <- finish(
+      fill_map(col("max_overlap_proportion"), discrete = FALSE) +
+        ggplot2::scale_fill_gradientn(
+          colours = c("black", "gray30", "gray50", "gray70", "gray90", "white"),
+          breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1.0), limits = c(0, 1),
+          name = NULL) +
+        bar + ggplot2::labs(title = "S-Index Average: Degree of Instability"),
       right)
+
+    maps$sustained_zero <- finish(
+      fill_map(col("sustained_zero")) +
+        ggplot2::scale_fill_manual(
+          values = c("0" = "white", "1" = "black"),
+          labels = c("0" = "Active or always zero",
+                     "1" = "Sustained zero decline"),
+          name = NULL) +
+        ggplot2::labs(title = "Sustained Zero Events (Decline Only)"), left)
+
+    maps$trend_all <- finish(
+      fill_map(col("Trend_All")) +
+        ggplot2::scale_fill_manual(
+          values = c("-1" = "gray80", "0" = "white", "1" = "black"),
+          labels = c("-1" = "Decreasing", "0" = "No trend",
+                     "1" = "Increasing"),
+          name = NULL) +
+        ggplot2::labs(title = "Linear Trend Direction (All Observations)"),
+      left)
+
+    maps$trend_linear_sig <- finish(
+      fill_map(col("Trend_Linear_Sig")) +
+        ggplot2::scale_fill_manual(
+          values = c("-1" = "gray70", "0" = "white", "1" = "black"),
+          labels = c("-1" = "Sig Decreasing", "0" = "Not significant",
+                     "1" = "Sig Increasing"),
+          name = NULL) +
+        ggplot2::labs(title = "Significant Linear Trends"), left)
+
+    maps$linear_r2 <- finish(
+      fill_map(col("Linear_R2"), discrete = FALSE) + grey_r2 + bar +
+        ggplot2::labs(title = "Linear Trend R-squared"), right)
+
+    maps$linear_slope <- finish(
+      fill_map(col("Linear_bt_sig"), discrete = FALSE) +
+        slope_scale(slope_limit(rm[[col("Linear_bt_sig")]])) + bar +
+        ggplot2::labs(title = "Linear Trend Slope (Significant Only)"), right)
+
+    if (quad) {
+      maps$quad_r2 <- finish(
+        fill_map(col("Quad_R2"), discrete = FALSE) + grey_r2 + bar +
+          ggplot2::labs(title = "Quadratic Trend R-squared"), right)
+      maps$quad_trend <- finish(
+        fill_map(col("Trend")) + quad_scale +
+          ggplot2::labs(title = "Quadratic Trend Analysis: Significant Trends"),
+        right)
+    }
   }
 
   # -- P-value maps --
