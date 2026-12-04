@@ -30,9 +30,9 @@ that function can be passed here.
 \examples{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2003", "BNER2025"),
-            B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+            seed = 42, verbose = FALSE, create_maps = FALSE)
 plot(res)
-plot(res, "tiers", legend_position = "right")
+plot(res, "difference", legend_position = "right")
 }
 \seealso{
 \code{\link[=sppt_map]{sppt_map()}}

@@ -52,6 +52,10 @@ first: \code{cluster}, \code{size}, \code{direction} (\code{"test > base"},
 the single-cluster ceiling.}
 \item{\code{membership}}{Integer vector, one element per row of \code{result},
 giving the cluster of each flagged unit (\code{NA} for other units).}
+\item{\code{significant}}{As \code{membership}, but only for units in clusters
+beyond chance: the \eqn{k} largest clusters for the largest \eqn{k}
+whose test holds. These are the clusters \code{\link[=sppt]{sppt()}} outlines on its
+p-value map.}
 \item{\code{ceiling}}{Data frame of the chance ceiling by number of clusters
 required.}
 \item{\code{tests}}{Data frame comparing the \eqn{k}-th largest observed
@@ -76,6 +80,9 @@ that chance produces \eqn{k} clusters at least that large in no more than
 a proportion \code{level} of draws. The observed map is then tested cluster by
 cluster: the \eqn{k}-th largest observed cluster against the
 \eqn{k}-th largest null cluster.
+
+\code{\link[=sppt]{sppt()}} runs this test by default (\code{clusters = TRUE}, with the defaults
+below) and outlines the clusters beyond chance on its p-value map.
 }
 \details{
 \strong{Cluster rules.} Under \code{rule = "contiguous"} flagged units join a
@@ -126,7 +133,7 @@ map rather than taken from a table.
 \examples{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2003", "BNER2025"),
-            B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+            seed = 42, verbose = FALSE, create_maps = FALSE)
 cl <- sppt_clusters(res, nsim = 199, seed = 1)
 cl
 cl$ceiling

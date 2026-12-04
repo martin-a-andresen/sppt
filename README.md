@@ -5,13 +5,15 @@ Spatial point pattern test for areal data.
 `sppt` compares spatial distributions of events aggregated to areal units,
 such as crimes counted by census tract.
 
-* `sppt()` compares two patterns unit by unit with bounded Monte Carlo
-  bootstrap p-values, and summarises the map with the robust S index, a
-  sameness test and a test of the spatial arrangement of the differences.
-  Flagged units are ranked by confidence tier. Give a single column to test
-  it against a random distribution.
-* `sppt_clusters()` tests whether clusters of flagged units are larger than
-  false positives alone would produce.
+* `sppt()` compares two patterns unit by unit with exact permutation
+  p-values, and summarises the map with the robust S index, a sameness
+  test, a test of the spatial arrangement of the differences and a test of
+  whether clusters of flagged units are larger than false positives alone
+  would produce; clusters beyond chance are outlined on the p-value map.
+  The bootstrap p-values of version 1.1.0 and earlier remain available
+  with `method = "bootstrap"`. Give a single column to test it against a
+  random distribution.
+* `sppt_clusters()` runs the cluster test with other settings.
 * `sppt_similarity()` returns the degree of similarity S_D: the smallest
   share of events that would have to move for the patterns to test as the
   same.

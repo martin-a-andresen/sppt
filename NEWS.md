@@ -1,3 +1,81 @@
+# sppt 1.2.0
+
+## Changes to defaults
+
+* Unit-level p-values are now permutation p-values (`method =
+  "permutation"`, the new default in `sppt()` and `sppt_longitudinal()`).
+  Under the null hypothesis that both patterns come from one spatial
+  process, the pattern labels of the pooled events are exchangeable, and
+  each unit's count is hypergeometric given its pooled count and the two
+  totals. P-values are computed exactly from that distribution, with no
+  resampling, ordering outcomes by their distance from the expected count.
+  The test remains valid when the two patterns differ greatly in size,
+  where the bootstrap version flags too many units. Results differ from
+  version 1.1.0.
+* `pvalue_type = "auto"` (default) uses mid-p values (Lancaster 1961)
+  without a multiple testing correction and exact p-values with one.
+  `"mid"` and `"exact"` force either.
+* Against a random distribution (or with `fix_base = TRUE`), each unit's
+  count is tested exactly against its binomial distribution, in the same
+  way.
+* The bootstrap p-values of version 1.1.0 remain available with
+  `method = "bootstrap"`, which reproduces earlier results. They are
+  calibrated only when the two patterns are of similar size, within about
+  2:1.
+* `B` now matters only for bootstrap p-values, confidence intervals and the
+  envelopes of `sppt_longitudinal()`.
+
+## New features
+
+* `sppt(compare = "counts")` tests each unit for a change in its count
+  rather than its share: given the unit's events in the two patterns, the
+  test count is binomial with probability 1/2 under equal expected counts,
+  with exact (mid-p by default) p-values. The sameness, arrangement and
+  cluster tests and the maps work as for shares; S_D is not defined for
+  counts and is not computed. Permutation p-values only.
+* Calibrated sameness test. Under permutation p-values the probability
+  that each unit is flagged by chance is known exactly, and the number
+  flagged follows a Poisson-binomial distribution; `sppt_sameness()` gains
+  a `flag_rates` argument for it. Units with too few events to reach
+  `alpha` no longer make the test conservative.
+* S_D under permutation p-values is computed directly: each flagged unit's
+  count is changed by the smallest amount that raises its p-value above
+  `alpha`, up to `floor(alpha * n)` units are left flagged, the pattern's
+  total is kept, and the redistributed counts are tested again. The result
+  is the same on every run. The report gives the share and number of
+  events for both directions, the units left flagged and the S of the
+  retest.
+* `sppt()` runs the cluster test by default (`clusters = TRUE`,
+  `cluster_rule`, `cluster_nsim`) and outlines clusters beyond chance on
+  the p-value map: solid where the test pattern is higher, dashed where
+  the base is higher. Every outlined unit is a flagged unit. Column
+  `cluster_id` marks them, and the full test is in attribute
+  `"sppt_clusters"`.
+* `sppt_longitudinal()` compares the first and last periods with the
+  calibrated sameness test, S_D and the cluster test, adds columns
+  `<prefix>fl_dir` and `<prefix>fl_cluster`, and draws a new map,
+  `"p_first_last"`. With `use_percentages = FALSE` the permutation test
+  compares counts: given a unit's events in the two periods, the later
+  count is binomial with probability 1/2 under equal expected counts.
+
+## Removed
+
+* Confidence tiers (column `confidence_tier`, the `"tiers"` map and the
+  widespread-shift note) and the local Moran outlines (columns `moran_hh`,
+  `moran_ll`, `moran_cluster`). The outlines could include units that
+  were not flagged, and the tiers duplicated the cluster test with a
+  second, unvalidated cluster definition. The arrangement test (global
+  Moran's I) and the two-way verdict are unchanged.
+* The advice to use `alpha = 0.01` instead of a correction at coarse
+  scales. `alpha = 0.05` is recommended as a general default.
+
+## Other changes
+
+* The low-power warnings and the power line of the report describe
+  unit-level power and point to the clusters beyond chance.
+* `pvalue` is stored to six significant digits rather than six decimal
+  places, so small permutation p-values are kept.
+
 # sppt 1.1.0
 
 ## Changes to defaults

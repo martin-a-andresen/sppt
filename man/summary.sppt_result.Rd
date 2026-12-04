@@ -19,12 +19,12 @@
 \code{"sppt_summary"} attribute. \code{print()} invisibly returns \code{x}.
 }
 \description{
-Prints the robust S index, the sameness and arrangement tests, the
-confidence tier counts and the settings of a \code{\link[=sppt]{sppt()}} result.
+Prints the robust S index, the sameness, arrangement and cluster tests
+and the settings of a \code{\link[=sppt]{sppt()}} result.
 }
 \examples{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2003", "BNER2025"),
-            B = 199, seed = 1, verbose = FALSE, create_maps = FALSE)
+            seed = 1, verbose = FALSE, create_maps = FALSE)
 summary(res)
 }

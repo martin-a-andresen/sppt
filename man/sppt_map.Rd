@@ -19,15 +19,15 @@ sppt_map(
 
 \item{which}{Character vector of map names. \code{NULL} (default) returns every
 map available for the result. For \code{\link[=sppt]{sppt()}} results: \code{"difference"},
-\code{"pvalue"}, \code{"tiers"} (confidence tiers; needs the arrangement test) and
-\code{"ci"}. For \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} results:
+\code{"pvalue"} and \code{"ci"}. For \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} results:
 \code{"overlap"}, \code{"s_index_average"}, \code{"sustained_zero"}, \code{"trend_all"},
 \code{"trend_linear_sig"}, \code{"linear_r2"}, \code{"linear_slope"}, \code{"quad_r2"},
 \code{"quad_trend"}, and the p-value versions \code{"p_overlap"},
 \code{"p_sig_proportion"}, \code{"p_sustained_zero"}, \code{"p_trend_all"},
 \code{"p_trend_linear_sig"}, \code{"p_linear_r2"}, \code{"p_linear_slope"},
-\code{"p_quad_r2"}, \code{"p_trend"}. The quadratic maps exist only when
-\code{trend_type = "quadratic"}.}
+\code{"p_quad_r2"}, \code{"p_trend"}, and \code{"p_first_last"} (units flagged
+between the first and last periods, with clusters beyond chance
+outlined). The quadratic maps exist only when \code{trend_type = "quadratic"}.}
 
 \item{legend_position}{Where to put the legend: \code{"right"}, \code{"left"},
 \code{"top"}, \code{"bottom"}, \code{"none"}, or a numeric vector \code{c(x, y)} giving the
@@ -66,7 +66,7 @@ arguments here can be changed by adding layers or a theme, for example
 \examples{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2003", "BNER2025"),
-            B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+            seed = 42, verbose = FALSE, create_maps = FALSE)
 p <- sppt_map(res, "pvalue", legend_position = "right",
               north_arrow = "tl", scale_bar = "br")
 p

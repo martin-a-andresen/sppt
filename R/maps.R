@@ -15,15 +15,16 @@
 #' @param result A result returned by [sppt()] or [sppt_longitudinal()].
 #' @param which Character vector of map names. `NULL` (default) returns every
 #'   map available for the result. For [sppt()] results: `"difference"`,
-#'   `"pvalue"`, `"tiers"` (confidence tiers; needs the arrangement test) and
-#'   `"ci"`. For [sppt_longitudinal()] results:
+#'   `"pvalue"` and `"ci"`. For [sppt_longitudinal()] results:
 #'   `"overlap"`, `"s_index_average"`, `"sustained_zero"`, `"trend_all"`,
 #'   `"trend_linear_sig"`, `"linear_r2"`, `"linear_slope"`, `"quad_r2"`,
 #'   `"quad_trend"`, and the p-value versions `"p_overlap"`,
 #'   `"p_sig_proportion"`, `"p_sustained_zero"`, `"p_trend_all"`,
 #'   `"p_trend_linear_sig"`, `"p_linear_r2"`, `"p_linear_slope"`,
-#'   `"p_quad_r2"`, `"p_trend"`. The quadratic maps exist only when
-#'   `trend_type = "quadratic"`.
+#'   `"p_quad_r2"`, `"p_trend"`, and `"p_first_last"` (units flagged
+#'   between the first and last periods, with clusters beyond chance
+#'   outlined). The quadratic maps exist only when `trend_type =
+#'   "quadratic"`.
 #' @param legend_position Where to put the legend: `"right"`, `"left"`,
 #'   `"top"`, `"bottom"`, `"none"`, or a numeric vector `c(x, y)` giving the
 #'   top-left corner of the legend in panel coordinates (0 to 1; negative `x`
@@ -46,7 +47,7 @@
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
 #'             count_col = c("BNER2003", "BNER2025"),
-#'             B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+#'             seed = 42, verbose = FALSE, create_maps = FALSE)
 #' p <- sppt_map(res, "pvalue", legend_position = "right",
 #'               north_arrow = "tl", scale_bar = "br")
 #' p
@@ -101,9 +102,9 @@ sppt_map <- function(result, which = NULL, legend_position = NULL,
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
 #'             count_col = c("BNER2003", "BNER2025"),
-#'             B = 199, seed = 42, verbose = FALSE, create_maps = FALSE)
+#'             seed = 42, verbose = FALSE, create_maps = FALSE)
 #' plot(res)
-#' plot(res, "tiers", legend_position = "right")
+#' plot(res, "difference", legend_position = "right")
 #' @export
 plot.sppt_result <- function(x, which = "pvalue", ...) {
   p <- sppt_map(x, which = which[1L], ...)
@@ -202,6 +203,39 @@ dissolve_units <- function(x, idx) {
   sf::st_sf(geometry = g)
 }
 
+# Outline clusters beyond chance: solid around clusters where the test
+# pattern is higher, dashed where the base is higher. Every outlined unit is
+# a flagged unit.
+add_cluster_outlines <- function(p, rm, cluster_id, dir) {
+  if (is.null(cluster_id)) return(p)
+  inside <- !is.na(cluster_id) & !is.na(dir)
+  cl_up <- dissolve_units(rm, which(inside & dir == 1L))
+  cl_dn <- dissolve_units(rm, which(inside & dir == -1L))
+  if (!is.null(cl_up))
+    p <- p + ggplot2::geom_sf(data = cl_up, inherit.aes = FALSE,
+                              fill = NA, colour = "red",
+                              linewidth = 0.8, linetype = "solid")
+  if (!is.null(cl_dn))
+    p <- p + ggplot2::geom_sf(data = cl_dn, inherit.aes = FALSE,
+                              fill = NA, colour = "red",
+                              linewidth = 0.8, linetype = "22")
+  p
+}
+
+# Subtitle lines describing the outlines.
+outline_lines <- function(cls, base_name, test_name) {
+  if (is.null(cls)) return("")
+  if (cls$n_clusters == 0L)
+    return("\nNo cluster of flagged units beyond chance")
+  paste0(
+    if (cls$n_up > 0L) sprintf(
+      "\nSolid outline: %d units, %s > %s (clusters beyond chance)",
+      cls$n_up, test_name, base_name) else "",
+    if (cls$n_down > 0L) sprintf(
+      "\nDashed outline: %d units, %s > %s (clusters beyond chance)",
+      cls$n_down, base_name, test_name) else "")
+}
+
 # -- Maps for sppt() ----------------------------------------------------------
 
 build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
@@ -256,15 +290,19 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
                      colour = "gray50", linewidth = 0.2) +
     ggplot2::scale_fill_gradient2(
       low = "blue", mid = "white", high = "red", midpoint = 0,
-      name = if (isTRUE(s$use_percentages)) "Difference\n(%)" else "Difference",
+      name = if (identical(s$compare, "counts")) "Difference\n(count)"
+             else if (isTRUE(s$use_percentages)) "Difference\n(%)"
+             else "Difference",
       na.value = "gray80") +
     carto + base_theme +
-    ggplot2::labs(title = "Proportional Difference", subtitle = vs)
+    ggplot2::labs(title = if (identical(s$compare, "counts"))
+      "Count Difference" else "Proportional Difference", subtitle = vs)
 
   # P-value significance, with a self-contained subtitle
   if (!is.null(s$alpha) && "sig_pvalue_dir" %in% names(rm)) {
     rm$sig_label <- label_dir(rm$sig_pvalue_dir)
     arr <- s$arrangement
+    cls <- s$clusters
     sub <- vs
     if (!is.na(s$s_index_pv)) {
       line2 <- sprintf("Robust S = %.3f", s$s_index_pv)
@@ -274,85 +312,24 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
         line2 <- paste0(line2, sprintf("   |   Moran's I = %+.3f, p %s",
                                        arr$moran_I, fmt_p(arr$moran_p)))
       sub <- paste0(sub, "\n", line2)
-      if (!is.null(arr) && arr$n_hh > 0L)
-        sub <- paste0(sub, sprintf("\nSolid outline: %d units, %s > %s",
-                                   arr$n_hh, test_name, base_name))
-      if (!is.null(arr) && arr$n_ll > 0L)
-        sub <- paste0(sub, sprintf("\nDashed outline: %d units, %s > %s",
-                                   arr$n_ll, base_name, test_name))
+      sub <- paste0(sub, outline_lines(cls, base_name, test_name))
     }
 
     # Unit borders are light and thin so the cluster boundaries read at fine
     # scales, where many small units would otherwise form a mesh.
     unit_col <- "gray70"
     unit_lwd <- 0.1
-    cl_up <- if ("moran_hh" %in% names(rm))
-      dissolve_units(rm, which(rm$moran_hh)) else NULL
-    cl_dn <- if ("moran_ll" %in% names(rm))
-      dissolve_units(rm, which(rm$moran_ll)) else NULL
-    add_clusters <- function(p) {
-      # Solid = test > base, dashed = base > test
-      if (!is.null(cl_up))
-        p <- p + ggplot2::geom_sf(data = cl_up, inherit.aes = FALSE,
-                                  fill = NA, colour = "red",
-                                  linewidth = 0.8, linetype = "solid")
-      if (!is.null(cl_dn))
-        p <- p + ggplot2::geom_sf(data = cl_dn, inherit.aes = FALSE,
-                                  fill = NA, colour = "red",
-                                  linewidth = 0.8, linetype = "22")
-      p
-    }
-
     p <- ggplot2::ggplot(rm) +
       ggplot2::geom_sf(ggplot2::aes(fill = .data[["sig_label"]]),
                        colour = unit_col, linewidth = unit_lwd) +
       ggplot2::scale_fill_manual(values = sig_colors, name = "Pattern",
                                  na.value = "gray80", drop = FALSE)
-    maps$pvalue <- add_clusters(p) + carto + base_theme + legend_2row +
+    maps$pvalue <- add_cluster_outlines(p, rm, rm$cluster_id,
+                                        rm$sig_pvalue_dir) +
+      carto + base_theme + legend_2row +
       ggplot2::labs(title = sprintf("P-value Significance  (alpha = %.3f)",
                                     s$alpha),
                     subtitle = sub)
-
-    # Confidence tiers: fill carries tier and direction, and each legend key
-    # carries its count, so an empty category reads as (0).
-    if ("confidence_tier" %in% names(rm)) {
-      up <- lv[1]
-      dn <- lv[2]
-      tl <- c(paste("Core:", up), paste("Edge:", up), paste("Outside:", up),
-              "Not significant",
-              paste("Core:", dn), paste("Edge:", dn), paste("Outside:", dn),
-              lv[4])
-      dr  <- rm$sig_pvalue_dir
-      lab <- ifelse(is.na(dr), lv[4],
-             ifelse(dr == 0L, "Not significant",
-                    paste0(tools::toTitleCase(rm$confidence_tier), ": ",
-                           ifelse(dr == 1L, up, dn))))
-      rm$tier_label <- factor(lab, levels = tl)
-      tier_n <- table(rm$tier_label)
-      tier_keys <- stats::setNames(
-        paste0(tl, " (", as.integer(tier_n[tl]), ")"), tl)
-      tier_colors <- stats::setNames(
-        c("#b2182b", "#ef8a62", "#fddbc7", "white",
-          "#2166ac", "#67a9cf", "#d1e5f0", "gray90"), tl)
-      arr <- s$arrangement
-      pt <- ggplot2::ggplot(rm) +
-        ggplot2::geom_sf(ggplot2::aes(fill = .data[["tier_label"]]),
-                         colour = unit_col, linewidth = unit_lwd) +
-        ggplot2::scale_fill_manual(values = tier_colors,
-                                   labels = tier_keys,
-                                   name = "Flagged units",
-                                   na.value = "gray80", drop = FALSE)
-      maps$tiers <- add_clusters(pt) + carto + base_theme +
-        ggplot2::guides(fill = ggplot2::guide_legend(
-          ncol = 2, byrow = FALSE, title.position = "top")) +
-        ggplot2::labs(
-          title = sprintf("Confidence Tiers  (alpha = %.3f)", s$alpha),
-          subtitle = paste0(
-            vs,
-            sprintf("\nCore %d, edge %d, outside %d", arr$n_core,
-                    arr$n_edge, arr$n_outside),
-            "\nCore = inside a cluster; edge = borders a core unit, same sign"))
-    }
   }
 
   # CI significance
@@ -396,7 +373,8 @@ long_map_files <- c(
   p_linear_r2        = "pmap6_linear_r2_p",
   p_linear_slope     = "pmap7_linear_slope_p",
   p_quad_r2          = "pmap8_quadratic_r2_p",
-  p_trend            = "pmap9_trends_p"
+  p_trend            = "pmap9_trends_p",
+  p_first_last       = "pmap10_first_last_p"
 )
 
 build_maps_long <- function(result, map_crs = NULL, layout = list()) {
@@ -618,6 +596,31 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
             name = NULL, drop = TRUE) +
           ggplot2::labs(title = paste0("P-Value: Trend Classification (Linear)",
                                        pv_sub)), left)
+    }
+
+    # First against last period, with clusters beyond chance outlined
+    if (col("fl_dir") %in% names(rm)) {
+      cc <- meta$count_col
+      f_nm <- cc[1L]
+      l_nm <- cc[length(cc)]
+      lv <- c(paste0(l_nm, " > ", f_nm), paste0(f_nm, " > ", l_nm),
+              "Not significant", "Excluded (0,0)")
+      d  <- rm[[col("fl_dir")]]
+      rm$.fill <- factor(ifelse(is.na(d), lv[4],
+                         ifelse(d == 1L, lv[1],
+                                ifelse(d == -1L, lv[2], lv[3]))),
+                         levels = lv)
+      pf <- ggplot2::ggplot() +
+        ggplot2::geom_sf(data = rm, ggplot2::aes(fill = .data[[".fill"]]),
+                         colour = "gray70", linewidth = 0.1) +
+        ggplot2::scale_fill_manual(
+          values = stats::setNames(c("black", "gray60", "white", "gray90"),
+                                   lv),
+          name = NULL, drop = FALSE)
+      pf <- add_cluster_outlines(pf, rm, rm[[col("fl_cluster")]], d)
+      maps$p_first_last <- finish(
+        pf + ggplot2::labs(title = paste0(
+          "P-Value: First Against Last Period", pv_sub)), left)
     }
   }
 

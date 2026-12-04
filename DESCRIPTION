@@ -1,7 +1,7 @@
 Package: sppt
 Type: Package
 Title: Spatial Point Pattern Test for Areal Data
-Version: 1.1.0
+Version: 1.2.0
 Authors@R:
     person("Martin A.", "Andresen", email = "andresen@sfu.ca",
            role = c("aut", "cre", "cph"),
@@ -10,14 +10,16 @@ Description: Implements the area-based nonparametric spatial point pattern
     test of Andresen (2009) <doi:10.1016/j.apgeog.2008.12.004> for comparing
     two spatial distributions of events aggregated to areal units, with the
     applications and extensions reviewed in Andresen (2016)
-    <doi:10.1177/2059799116630659>. Unit-level inference uses bounded Monte
-    Carlo bootstrap p-values, with marginal confidence interval overlap
-    retained as an option. Global similarity is summarised by the robust S
+    <doi:10.1177/2059799116630659>. Unit-level inference uses exact
+    permutation p-values, which remain valid when the two patterns differ
+    in size, with mid-p values by default and exact p-values under a
+    multiple testing correction; the bounded Monte Carlo bootstrap p-values
+    of earlier versions and marginal confidence interval overlap are
+    retained as options. Global similarity is summarised by the robust S
     index, accompanied by a test of whether two patterns are more different
-    than two realisations of a single process, and a test of the spatial
-    arrangement of the differences. Flagged units are ranked by confidence
-    tier from their position relative to local clusters, and clusters of
-    flagged units are tested against the clusters that false positives
+    than two realisations of a single process, a test of the spatial
+    arrangement of the differences, and a test of whether clusters of
+    flagged units are larger than the clusters that false positives
     alone produce on the same map. A longitudinal extension compares each
     period of a time series against a base period and classifies unit-level
     trajectories. A degree of similarity gives the smallest share of

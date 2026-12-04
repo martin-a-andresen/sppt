@@ -3,18 +3,105 @@ run_sppt <- function(..., B = 199) {
        B = B, seed = 1, verbose = FALSE, create_maps = FALSE, ...)
 }
 
-test_that("p-values are bounded below by 1 / (B + 1)", {
-  res <- run_sppt(arrangement = FALSE)
+test_that("bootstrap p-values are bounded below by 1 / (B + 1)", {
+  res <- run_sppt(method = "bootstrap", arrangement = FALSE)
   expect_s3_class(res, "sppt_result")
   expect_s3_class(res, "sf")
   p <- res$pvalue[!is.na(res$pvalue)]
   expect_true(all(p >= 1 / 200 & p <= 1))
+  expect_equal(attr(res, "sppt_summary")$method, "bootstrap")
 })
 
 test_that("results are reproducible with a seed", {
-  a <- run_sppt(arrangement = FALSE)
-  b <- run_sppt(arrangement = FALSE)
+  a <- run_sppt(method = "bootstrap", arrangement = FALSE)
+  b <- run_sppt(method = "bootstrap", arrangement = FALSE)
   expect_identical(a$pvalue, b$pvalue)
+  # Permutation p-values need no seed
+  c1 <- run_sppt(arrangement = FALSE, clusters = FALSE)
+  c2 <- sppt(vancouver_ct, group_col = "id",
+             count_col = c("BNER2003", "BNER2025"), verbose = FALSE,
+             create_maps = FALSE, arrangement = FALSE, clusters = FALSE)
+  expect_identical(c1$pvalue, c2$pvalue)
+})
+
+test_that("permutation p-values follow the hypergeometric distribution", {
+  res <- run_sppt(arrangement = FALSE, clusters = FALSE,
+                  pvalue_type = "exact")
+  a <- vancouver_ct$BNER2003
+  b <- vancouver_ct$BNER2025
+  Na <- sum(a)
+  Nb <- sum(b)
+  for (i in c(1, 17, 60)) {
+    m <- a[i] + b[i]
+    k <- max(0, m - Na):min(m, Nb)
+    f <- stats::dhyper(k, Nb, Na, m)
+    E <- m * Nb / (Na + Nb)
+    p <- sum(f[abs(k - E) >= abs(b[i] - E) - 1e-9])
+    expect_equal(res$pvalue[i], signif(min(p, 1), 6))
+  }
+  mid <- run_sppt(arrangement = FALSE, clusters = FALSE)
+  ok <- !is.na(res$pvalue)
+  expect_true(all(mid$pvalue[ok] <= res$pvalue[ok]))
+  expect_equal(attr(mid, "sppt_summary")$pvalue_type, "mid")
+  expect_equal(attr(res, "sppt_summary")$pvalue_type, "exact")
+  # Symmetric: swapping base and test only flips the direction
+  sw <- sppt(vancouver_ct, group_col = "id",
+             count_col = c("BNER2025", "BNER2003"), verbose = FALSE,
+             create_maps = FALSE, arrangement = FALSE, clusters = FALSE)
+  expect_equal(sw$pvalue, mid$pvalue)
+  expect_equal(sw$sig_pvalue_dir, -mid$sig_pvalue_dir)
+})
+
+test_that("counts are compared with a binomial test", {
+  res <- sppt(vancouver_ct, group_col = "id",
+              count_col = c("BNER2003", "BNER2025"), compare = "counts",
+              verbose = FALSE, create_maps = FALSE, cluster_nsim = 199,
+              seed = 1)
+  a <- vancouver_ct$BNER2003
+  b <- vancouver_ct$BNER2025
+  for (i in c(2, 40)) {
+    m <- a[i] + b[i]
+    k <- 0:m
+    f <- stats::dbinom(k, m, 0.5)
+    d <- abs(k - m / 2)
+    dx <- abs(b[i] - m / 2)
+    mid <- sum(f[d > dx + 1e-9]) + sum(f[abs(d - dx) <= 1e-9]) / 2
+    expect_equal(res$pvalue[i], signif(mid, 6))
+  }
+  expect_equal(res$difference, b - a)
+  s <- attr(res, "sppt_summary")
+  expect_equal(s$compare, "counts")
+  expect_equal(s$sameness$method, "Poisson-binomial")
+  expect_error(sppt_similarity(res), "not defined for counts")
+  expect_warning(sppt(vancouver_ct, group_col = "id",
+                      count_col = c("BNER2003", "BNER2025"),
+                      compare = "counts", similarity = TRUE,
+                      verbose = FALSE, create_maps = FALSE,
+                      arrangement = FALSE, clusters = FALSE),
+                 "not defined for counts")
+  expect_error(sppt(vancouver_ct, group_col = "id",
+                    count_col = c("BNER2003", "BNER2025"),
+                    compare = "counts", method = "bootstrap"),
+               "permutation")
+  expect_error(sppt(vancouver_ct, group_col = "id", count_col = "BNER2021",
+                    compare = "counts"), "random")
+})
+
+test_that("the permutation test holds its level with unequal sizes", {
+  set.seed(11)
+  d <- vancouver_ct
+  q <- (d$BNER2021 + 1) / sum(d$BNER2021 + 1)
+  rate <- mean(replicate(20, {
+    d$a <- as.integer(stats::rmultinom(1, 3000, q))
+    d$b <- as.integer(stats::rmultinom(1, 150, q))
+    # lambda_min is about 1.2, so each call warns of low power
+    r <- suppressWarnings(
+      sppt(d, group_col = "id", count_col = c("a", "b"),
+           verbose = FALSE, create_maps = FALSE, arrangement = FALSE,
+           clusters = FALSE))
+    mean(r$sig_pvalue, na.rm = TRUE)
+  }))
+  expect_lt(rate, 0.065)
 })
 
 test_that("summary works with and without the arrangement test", {
@@ -34,6 +121,10 @@ test_that("inputs are validated", {
   expect_error(sppt(vancouver_ct, group_col = "nope",
                     count_col = c("BNER2003", "BNER2025")), "not found")
   expect_error(run_sppt(alpha = 1.5), "alpha")
+  expect_error(run_sppt(method = "exact"), "should be one of")
+  expect_warning(run_sppt(method = "bootstrap", pvalue_type = "mid",
+                          arrangement = FALSE, clusters = FALSE),
+                 "permutation p-values only")
 })
 
 test_that("sppt_sameness centres S at 1 - alpha", {
@@ -43,6 +134,19 @@ test_that("sppt_sameness centres S at 1 - alpha", {
   expect_true(s$same)
   expect_false(sppt_sameness(0.70, 60, 200, 0.05)$same)
   expect_output(print(sppt_sameness(0.90, 20, 200)), "Sameness Test")
+  # Poisson-binomial with flagging rates; all rates alpha matches binomial
+  pb <- sppt_sameness(0.90, 20, 200, 0.05, flag_rates = rep(0.05, 200))
+  bi <- sppt_sameness(0.90, 20, 200, 0.05, exact = TRUE)
+  expect_equal(pb$p_value, bi$p_value)
+  expect_equal(pb$method, "Poisson-binomial")
+  low <- sppt_sameness(0.90, 20, 200, 0.05,
+                       flag_rates = rep(c(0.05, 0.01), each = 100))
+  expect_lt(low$p_value, pb$p_value)
+  expect_equal(low$s_expected, 1 - mean(rep(c(0.05, 0.01), each = 100)))
+  expect_error(sppt_sameness(0.9, 20, 200, flag_rates = rep(0.05, 10)),
+               "one probability")
+  res <- run_sppt(arrangement = FALSE, clusters = FALSE)
+  expect_equal(attr(res, "sppt_summary")$sameness$method, "Poisson-binomial")
 })
 
 test_that("sppt_map redraws maps with a new layout", {
@@ -54,20 +158,18 @@ test_that("sppt_map redraws maps with a new layout", {
   expect_error(sppt_map(res, north_arrow = "middle"), "north_arrow")
 })
 
-test_that("confidence tiers cover exactly the flagged units", {
-  res <- run_sppt()
-  flagged <- !is.na(res$sig_pvalue_dir) & res$sig_pvalue_dir != 0L
-  expect_identical(!is.na(res$confidence_tier), flagged)
-  expect_true(all(res$confidence_tier[flagged] %in%
-                    c("core", "edge", "outside")))
-  s <- attr(res, "sppt_summary")$arrangement
-  expect_equal(s$n_core + s$n_edge + s$n_outside, sum(flagged))
-})
-
-test_that("cluster outlines carry the sign of their label", {
-  res <- run_sppt()
-  expect_true(all(res$difference[res$moran_hh] > 0))
-  expect_true(all(res$difference[res$moran_ll] < 0))
+test_that("cluster outlines contain only flagged units", {
+  res <- run_sppt(cluster_nsim = 199)
+  inside <- !is.na(res$cluster_id)
+  expect_true(all(res$sig_pvalue_dir[inside] != 0L))
+  cl <- attr(res, "sppt_clusters")
+  expect_s3_class(cl, "sppt_clusters")
+  expect_identical(res$cluster_id, cl$significant)
+  s <- attr(res, "sppt_summary")$clusters
+  expect_equal(s$n_up + s$n_down, sum(inside))
+  expect_false(any(c("confidence_tier", "moran_hh") %in% names(res)))
+  none <- run_sppt(clusters = FALSE)
+  expect_false("cluster_id" %in% names(none))
 })
 
 test_that("B = \"auto\" follows alpha and the correction", {
@@ -82,33 +184,45 @@ test_that("B = \"auto\" follows alpha and the correction", {
   # BY: 1 / (B + 1) <= alpha / (n H_n)
   b <- cb(0.05, 824, "BY")$B
   expect_lte(1 / (b + 1), 0.05 / (824 * sum(1 / 1:824)))
-  expect_equal(attr(run_sppt(arrangement = FALSE, B = "auto"),
-                    "sppt_summary")$B, 4999L)
+  expect_equal(attr(run_sppt(method = "bootstrap", arrangement = FALSE,
+                             B = "auto"), "sppt_summary")$B, 4999L)
+  # Permutation p-values need no replicates
+  expect_true(is.na(attr(run_sppt(arrangement = FALSE, B = "auto"),
+                         "sppt_summary")$B))
   expect_error(run_sppt(B = "lots"), "auto")
 })
 
 test_that("blocked p-values equal the single-matrix calculation", {
-  full <- run_sppt(arrangement = FALSE)
+  rb <- function() run_sppt(method = "bootstrap", arrangement = FALSE,
+                            clusters = FALSE)
+  full <- rb()
   withr_opts <- options(sppt.max_cells = 1000, sppt.block_cells = 3000)
   on.exit(options(withr_opts))
-  blk <- run_sppt(arrangement = FALSE)
+  blk <- rb()
   expect_equal(blk$pvalue, full$pvalue)
   # The generator ends in the same state either way
-  set.seed(9); invisible(run_sppt(arrangement = FALSE)); x <- runif(1)
+  set.seed(9); invisible(rb()); x <- runif(1)
   options(withr_opts)
-  set.seed(9); invisible(run_sppt(arrangement = FALSE)); y <- runif(1)
+  set.seed(9); invisible(rb()); y <- runif(1)
   expect_identical(x, y)
 })
 
 test_that("a correction keeps raw p-values and drops the sameness test", {
-  res <- run_sppt(arrangement = FALSE, correction = "BY", B = "auto")
+  res <- suppressWarnings(run_sppt(arrangement = FALSE, correction = "BY"))
   s <- attr(res, "sppt_summary")
   expect_true(all(res$pvalue_adj >= res$pvalue, na.rm = TRUE))
   expect_identical(res$sig_pvalue, as.integer(res$pvalue_adj <= 0.05))
   expect_null(s$sameness)
   expect_equal(s$correction, "BY")
-  expect_gt(s$B, 4999L)
-  expect_warning(run_sppt(arrangement = FALSE, correction = "bonferroni",
+  expect_equal(s$pvalue_type, "exact")
+  expect_warning(run_sppt(arrangement = FALSE, clusters = FALSE,
+                          correction = "BH", pvalue_type = "mid"),
+                 "not guaranteed")
+  rb <- run_sppt(method = "bootstrap", arrangement = FALSE,
+                 clusters = FALSE, correction = "BY", B = "auto")
+  expect_gt(attr(rb, "sppt_summary")$B, 4999L)
+  expect_warning(run_sppt(method = "bootstrap", arrangement = FALSE,
+                          clusters = FALSE, correction = "bonferroni",
                           B = 199), "no unit can be")
   expect_error(run_sppt(correction = "fdr"), "correction")
 })
@@ -119,14 +233,14 @@ test_that("conf_level defaults to 0.85", {
   expect_equal(attr(res, "sppt_summary")$conf_level, 0.85)
 })
 
-test_that("plot draws the tier map", {
-  res <- run_sppt()
-  p <- NULL
+test_that("plot draws the p-value map with cluster outlines", {
+  res <- run_sppt(cluster_nsim = 199)
   grDevices::pdf(NULL)
   on.exit(grDevices::dev.off())
-  p <- plot(res, "tiers")
+  p <- plot(res, "pvalue")
   expect_s3_class(p, "ggplot")
-  expect_named(sppt_map(res), c("difference", "pvalue", "tiers"))
+  expect_named(sppt_map(res), c("difference", "pvalue"))
+  expect_error(sppt_map(res, "tiers"), "not available")
 })
 
 test_that("sppt_clusters labels clusters consistently", {
@@ -157,16 +271,16 @@ test_that("console output fits in 70 columns", {
 })
 
 test_that("S_D is off by default and does not change the rest", {
-  res0 <- sppt(vancouver_ct, group_col = "id",
-               count_col = c("BNER2021", "BNEC2021"), B = 999, seed = 1,
-               verbose = FALSE, create_maps = FALSE)
+  run <- function(...) sppt(vancouver_ct, group_col = "id",
+                            count_col = c("BNER2021", "BNEC2021"), seed = 1,
+                            verbose = FALSE, create_maps = FALSE,
+                            cluster_nsim = 199, ...)
+  res0 <- run()
   expect_null(attr(res0, "sppt_summary")$similarity)
   expect_false(any(grepl("S_D", capture.output(summary(res0)))))
-  res1 <- sppt(vancouver_ct, group_col = "id",
-               count_col = c("BNER2021", "BNEC2021"), B = 999, seed = 1,
-               similarity = TRUE, verbose = FALSE, create_maps = FALSE)
+  res1 <- run(similarity = TRUE)
   strip <- function(x) { x <- sf::st_drop_geometry(x)
-    attributes(x)[c("sppt_summary", "sppt_maps")] <- NULL; x }
+    attributes(x)[c("sppt_summary", "sppt_maps", "sppt_clusters")] <- NULL; x }
   expect_equal(strip(res0), strip(res1))
   expect_equal(attr(res0, "sppt_summary")$arrangement,
                attr(res1, "sppt_summary")$arrangement)
@@ -177,69 +291,83 @@ test_that("S_D is off by default and does not change the rest", {
                     similarity = "yes"), "TRUE or FALSE")
 })
 
-test_that("S_D follows its definition and a retest passes", {
+test_that("S_D follows its definition and reproduces the published values", {
   res <- sppt(vancouver_ct, group_col = "id",
-              count_col = c("BNER2021", "BNEC2021"), B = 999, seed = 1,
-              similarity = TRUE, verbose = FALSE, create_maps = FALSE,
-              arrangement = FALSE)
+              count_col = c("BNER2021", "BNEC2021"), similarity = TRUE,
+              verbose = FALSE, create_maps = FALSE, arrangement = FALSE,
+              clusters = FALSE)
   x <- sppt_similarity(res)
   a <- vancouver_ct$BNER2021 / sum(vancouver_ct$BNER2021)
   b <- vancouver_ct$BNEC2021 / sum(vancouver_ct$BNEC2021)
   expect_equal(x$moved, c("BNER2021", "BNEC2021"))
-  expect_equal(attr(x, "s_index_d"), 1 - min(x$share))
+  # Census tracts, 2021, alpha = 0.05, mid-p: 253 and 286 events
+  expect_equal(x$events, c(253, 286))
+  expect_equal(attr(x, "s_index_d"), 1 - 286 / 2085)
   expect_equal(x$events, x$share * c(sum(vancouver_ct$BNER2021),
                                      sum(vancouver_ct$BNEC2021)))
-  expect_true(all(x$margin >= 0.05) && all(x$p_retest >= 0.95))
+  expect_true(all(x$s_retest >= 0.95))
+  expect_true(all(x$flagged_left <= floor(0.05 * 127)))
   sh <- attr(x, "shares")
   expect_equal(sum(sh$BNER2021), 1)
   expect_equal(sum(sh$BNEC2021), 1)
   expect_equal(0.5 * sum(abs(sh$BNER2021 - a)), x$share[1])
   expect_equal(0.5 * sum(abs(sh$BNEC2021 - b)), x$share[2])
-  # Direct retests of the redistributed patterns: S >= 0.95 in nearly all
-  act <- (vancouver_ct$BNER2021 + vancouver_ct$BNEC2021) > 0
-  retest <- function(pa, pb, seed, B = 999) {
-    set.seed(seed)
-    n <- length(pa)
-    d <- matrix(stats::rmultinom(B, 2085, pb), n) / 2085 -
-      matrix(stats::rmultinom(B, 1489, pa), n) / 1489
-    p <- (1 + rowSums(abs(d - rowMeans(d)) >= abs(pb - pa) - 1e-12)) / (B + 1)
-    1 - sum(act & p <= 0.05) / sum(act)
-  }
-  s_base <- vapply(1:20, function(k) retest(sh$BNER2021, b, 100 + k), 1)
-  s_test <- vapply(1:20, function(k) retest(a, sh$BNEC2021, 200 + k), 1)
-  expect_gte(mean(s_base >= 0.95), 0.85)
-  expect_gte(mean(s_test >= 0.95), 0.85)
-  # Computed afterwards from a result without it, reproducibly with a seed
-  res0 <- sppt(vancouver_ct, group_col = "id",
-               count_col = c("BNER2021", "BNEC2021"), B = 999, seed = 1,
-               verbose = FALSE, create_maps = FALSE, arrangement = FALSE)
-  y1 <- sppt_similarity(res0, seed = 5)
-  y2 <- sppt_similarity(res0, seed = 5)
+  # Exact p-values: 226 and 268 events
+  ex <- sppt_similarity(sppt(vancouver_ct, group_col = "id",
+                             count_col = c("BNER2021", "BNEC2021"),
+                             pvalue_type = "exact", verbose = FALSE,
+                             create_maps = FALSE, arrangement = FALSE,
+                             clusters = FALSE))
+  expect_equal(ex$events, c(226, 268))
+  # Dissemination areas, mid-p: 98 and 89 events
+  # lambda_min = 1.466 at DAs, so sppt() warns of low power
+  da <- sppt_similarity(suppressWarnings(
+    sppt(vancouver_da, group_col = "id",
+         count_col = c("BNER2021", "BNEC2021"), verbose = FALSE,
+         create_maps = FALSE, arrangement = FALSE, clusters = FALSE)))
+  expect_equal(da$events, c(98, 89))
+})
+
+test_that("bootstrap S_D still works as in version 1.1.0", {
+  res <- sppt(vancouver_ct, group_col = "id",
+              count_col = c("BNER2021", "BNEC2021"), method = "bootstrap",
+              B = 999, seed = 1, similarity = TRUE, verbose = FALSE,
+              create_maps = FALSE, arrangement = FALSE, clusters = FALSE)
+  x <- sppt_similarity(res)
+  expect_equal(attr(x, "method"), "bootstrap")
+  expect_true(all(x$margin >= 0.05) && all(x$p_retest >= 0.95))
+  expect_equal(attr(x, "s_index_d"), 1 - min(x$share))
+  y1 <- sppt_similarity(res, seed = 5)
+  y2 <- sppt_similarity(res, seed = 5)
   expect_equal(y1, y2)
-  expect_equal(attr(y1, "s_index_d"), attr(x, "s_index_d"), tolerance = 0.02)
 })
 
 test_that("S_D is 1 when nothing has to move", {
   cnt <- c(40, 60, 80, 100, 120)
-  sim <- sppt:::similarity_search(cnt, 2 * cnt, "a", "b", alpha = 0.05,
-                                  B = 999, seed = 1)
+  sim <- sppt:::similarity_perm(cnt, 2 * cnt, rep(TRUE, 5), "a", "b",
+                                alpha = 0.05, type = "mid")
   expect_equal(sim$s_index_d, 1)
   expect_equal(sim$directions$share, c(0, 0))
+  sb <- sppt:::similarity_search(cnt, 2 * cnt, "a", "b", alpha = 0.05,
+                                 B = 999, seed = 1)
+  expect_equal(sb$s_index_d, 1)
 })
 
 test_that("S_D against a random distribution moves the observed pattern", {
   res <- sppt(vancouver_ct, group_col = "id", count_col = "BNER2021",
-              B = 999, seed = 1, similarity = TRUE, verbose = FALSE,
-              create_maps = FALSE, arrangement = FALSE)
+              similarity = TRUE, verbose = FALSE, create_maps = FALSE,
+              arrangement = FALSE, clusters = FALSE)
   x <- sppt_similarity(res)
   expect_equal(nrow(x), 1L)
   expect_equal(x$moved, "BNER2021")
   expect_equal(attr(x, "s_index_d"), 1 - x$share)
-  # Under a correction S_D uses the uncorrected B
+  expect_gte(x$s_retest, 0.95)
+  # Under a correction bootstrap S_D uses the uncorrected B
   rb <- sppt(vancouver_ct, group_col = "id",
-             count_col = c("BNER2021", "BNEC2021"), seed = 1,
-             correction = "bonferroni", similarity = TRUE, verbose = FALSE,
-             create_maps = FALSE, arrangement = FALSE)
+             count_col = c("BNER2021", "BNEC2021"), method = "bootstrap",
+             seed = 1, correction = "bonferroni", similarity = TRUE,
+             verbose = FALSE, create_maps = FALSE, arrangement = FALSE,
+             clusters = FALSE)
   expect_equal(attr(rb, "sppt_summary")$similarity$B, 4999)
 })
 
@@ -248,6 +376,17 @@ test_that("a single column is tested against a random distribution", {
               B = 199, seed = 1, verbose = FALSE, create_maps = FALSE,
               arrangement = FALSE)
   s <- attr(res, "sppt_summary")
+  # Exact binomial test against the expected share
+  i <- 5
+  N <- sum(vancouver_ct$BNER2021)
+  q <- s$random$p_ref[i]
+  x <- vancouver_ct$BNER2021[i]
+  k <- 0:N
+  f <- stats::dbinom(k, N, q)
+  d <- abs(k - N * q)
+  dx <- abs(x - N * q)
+  mid <- sum(f[d > dx + 1e-9]) + sum(f[abs(d - dx) <= 1e-9]) / 2
+  expect_equal(res$pvalue[i], signif(mid, 6))
   expect_equal(s$base_name, "random")
   expect_equal(s$random$side, "base")
   expect_equal(s$random$by, "area")   # default exposure for polygons

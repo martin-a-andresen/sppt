@@ -1,39 +1,77 @@
-#' Spatial point pattern test with bootstrap p-values
+#' Spatial point pattern test
 #'
 #' @description
 #' Compares two spatial point patterns, a base and a test, across a set of
-#' areal units. Each unit is tested with a bounded Monte Carlo bootstrap
-#' p-value and, optionally, with marginal confidence interval overlap
-#' (Andresen 2009). Both are derived from a single shared set of `B`
-#' bootstrap replicates.
+#' areal units. Each unit is tested for a difference in its share of the two
+#' patterns. By default the test uses permutation p-values (SPPT-p): under
+#' the null hypothesis that both patterns come from one spatial process the
+#' pattern labels of the pooled events are exchangeable, and each unit's
+#' p-value follows exactly from that permutation distribution. The bootstrap
+#' p-values of earlier versions (SPPT-b) remain available with
+#' `method = "bootstrap"`, and marginal confidence interval overlap
+#' (Andresen 2009) as an option.
 #'
 #' Global similarity is summarised by the robust S index, the proportion of
 #' eligible units (those not empty in both patterns) that are not flagged as
-#' different. It is accompanied by two further tests:
+#' different. It is accompanied by:
 #'
 #' * a **sameness test** ([sppt_sameness()]), which asks whether the two
 #'   patterns are more different than two realisations of a single process;
 #' * an **arrangement test**, global Moran's I on the signed evidence surface
 #'   \eqn{\mathrm{sign}(d) \times -\log_{10}(p)}, which asks whether the
-#'   differences, however many there are, are spatially organised. Local
-#'   Moran clusters are outlined on the p-value map, and each flagged unit is
-#'   given a confidence tier from its position relative to those clusters.
+#'   differences, however many there are, are spatially organised;
+#' * a **cluster test** ([sppt_clusters()]), which asks whether clusters of
+#'   flagged units are larger than false positives alone produce on the same
+#'   map. Clusters beyond chance are outlined on the p-value map;
+#' * optionally, the **degree of similarity** \eqn{S_D}
+#'   ([sppt_similarity()]).
 #'
 #' @details
-#' **P-values.** For each unit the observed difference in proportions
-#' (test minus base) is compared with the centred bootstrap distribution of
-#' that difference. The p-value is the bounded Monte Carlo form
-#' \deqn{p = \frac{1 + r}{B + 1},}{p = (1 + r) / (B + 1),}
-#' where \eqn{r} counts centred bootstrap differences at least as large in
-#' absolute value as the observed difference. The smallest attainable
-#' p-value is therefore \eqn{1/(B + 1)}. Units with no events in either
-#' pattern are excluded from inference and receive `NA`.
+#' **Permutation p-values** (`method = "permutation"`, the default). Given
+#' the two totals and a unit's pooled count, the number of test events in
+#' the unit is hypergeometric when the labels are exchangeable. Outcomes are
+#' ordered by their distance from the expected count, which is the order of
+#' the difference in shares, and the two-sided p-value is computed exactly,
+#' with no resampling, so it is the same on every run. The test conditions on
+#' each unit's pooled count, so it remains valid when the two patterns differ
+#' greatly in size, and a unit with very few events cannot be flagged: two
+#' events cannot establish a difference. Because the counts are discrete,
+#' exact p-values keep each unit's false positive rate below `alpha`, often
+#' well below it in sparse units. The mid-p value (Lancaster 1961) counts
+#' outcomes exactly as extreme as the one observed at half their probability
+#' and brings the rate close to `alpha`, but it is not guaranteed to stay
+#' below it. With `pvalue_type = "auto"` (default) mid-p values are used
+#' without a multiple testing correction and exact p-values with one, which
+#' needs valid p-values to control its error rate. The unit-level test has
+#' the same conditional distribution as Fisher's exact test on the unit
+#' against the rest of the study area; it differs in how the two tails are
+#' combined. Units with no events in either pattern are excluded and receive
+#' `NA`.
 #'
-#' The bootstrap resamples events at their observed locations and
-#' re-aggregates them to the areal units; drawing counts from the
-#' multinomial distribution of observed shares is the closed-form equivalent.
-#' Locations are never permuted, so the null is sampling variability around
-#' the observed intensity surface, not spatial randomness.
+#' **Bootstrap p-values** (`method = "bootstrap"`). Each pattern is resampled
+#' from its own observed shares (`B` multinomial draws), and the observed
+#' difference in shares is compared with the centred bootstrap differences,
+#' \eqn{p = (1 + r)/(B + 1)}, where \eqn{r} counts centred differences at
+#' least as large in absolute value. The smallest attainable p-value is
+#' \eqn{1/(B + 1)}. This reproduces sppt 1.1.0 and earlier (Andresen 2026).
+#' It is calibrated only when the two patterns are of similar size, within
+#' about 2:1: a pattern with few events has an observed share of zero in
+#' many units, its bootstrap share there is always zero, and the reference
+#' distribution then understates the variation, so units are flagged too
+#' often.
+#'
+#' **Counts.** With `compare = "counts"` each unit is tested for a change in
+#' its count rather than its share. Given the unit's events in the two
+#' patterns, the test count is binomial with probability 1/2 when the two
+#' expected counts are equal, and the p-value is computed exactly, ordered
+#' by distance from half the unit's total. A citywide fall or rise in
+#' events therefore flags many units, which is the point: the share test
+#' asks whether each unit kept its share of the events, the count test
+#' whether it kept its number of events. `difference` is then the test
+#' count minus the base count. The sameness, arrangement and cluster tests
+#' work as for shares. \eqn{S_D} is not defined for counts, because the
+#' totals are not held fixed, and counts need permutation p-values; random
+#' comparisons, `fix_base` and confidence intervals do not apply.
 #'
 #' **Testing against a random distribution.** With `count_col = "BNER2021"`
 #' or `c("random", "BNER2021")`, the column is compared with a random
@@ -42,97 +80,90 @@
 #' in proportion to the unit's exposure: its area for polygons, its length
 #' for lines such as street segments. `random_by = "units"` gives every unit
 #' equal probability, and the name of a numeric column (population, say)
-#' uses that column as the exposure. The random distribution is
-#' known exactly, so the test is a Monte Carlo test against it: `B` random
-#' allocations give each unit's envelope of shares, and the p-value is the
-#' share of allocations that depart from the expected share by at least as
-#' much as the observed pattern does, \eqn{p = (1 + r)/(B + 1)}. Every unit
-#' with any exposure is eligible, including units with no events, which are
-#' informative here. Everything else is reported as usual: the S index and
-#' its sameness test (now: no more different than a random allocation),
-#' \eqn{S_D} with `similarity = TRUE` (only the observed pattern is moved),
-#' the arrangement test, tiers and maps.
-#' The expected counts of the random pattern are added as column `random`.
-#' Confidence intervals and `fix_base` do not apply.
+#' uses that column as the exposure; a column holding a known reference
+#' distribution can be given the same way. The random distribution is known
+#' exactly, so each unit's count is binomial under the null and its p-value
+#' is computed exactly in the same way, by distance from the expected count
+#' (with `method = "bootstrap"`, from `B` random allocations,
+#' \eqn{p = (1 + r)/(B + 1)}). Every unit with any exposure is eligible,
+#' including units with no events, which are informative here. Everything
+#' else is reported as usual: the S index and its sameness test (now: no
+#' more different than a random allocation), \eqn{S_D} with
+#' `similarity = TRUE` (only the observed pattern is moved), the arrangement
+#' and cluster tests and the maps. The expected counts of the random pattern
+#' are added as column `random`. Confidence intervals and `fix_base` do not
+#' apply.
 #'
 #' **Sameness and degree of similarity.** The S index tests sameness: two
-#' realisations of one process give \eqn{S \approx 1 - \alpha}, and the
-#' sameness test asks whether S is lower than that. It does not measure how
-#' similar two patterns are. With `similarity = TRUE`, `sppt()` also reports
-#' the degree of similarity \eqn{S_D}: one minus the smallest share of
-#' events that would have to be redistributed within one pattern for a
-#' retest of the two patterns to give \eqn{S \ge 1 - \alpha} with
-#' probability `similarity_level`. It is computed moving each pattern in
-#' turn, and \eqn{S_D} uses the smaller share; the report gives the share
-#' and number of events for both. It takes extra bootstraps (seconds for a
-#' hundred units, minutes for a thousand), so it is off by default, and it
-#' can also be computed afterwards with [sppt_similarity()], which describes
-#' the method. It uses the uncorrected flags, \eqn{p \le \alpha}.
+#' realisations of one process flag few units, and the sameness test asks
+#' whether S is lower than that. Under permutation p-values the probability
+#' that each unit is flagged by chance is known exactly, and the number of
+#' units flagged by chance follows a Poisson-binomial distribution, so the
+#' test allows for units that cannot reach `alpha` (see [sppt_sameness()]).
+#' S does not measure how similar two patterns are. With `similarity = TRUE`,
+#' `sppt()` also reports the degree of similarity \eqn{S_D}: one minus the
+#' smallest share of events that would have to be redistributed within one
+#' pattern for the test to give \eqn{S \ge 1 - \alpha}. It is computed
+#' moving each pattern in turn, and \eqn{S_D} uses the smaller share; the
+#' report gives the share and number of events for both. Under permutation
+#' p-values it is computed directly; under bootstrap p-values it takes extra
+#' bootstraps and uses `similarity_level`. It is off by default, and can also
+#' be computed afterwards with [sppt_similarity()], which describes the
+#' method. It always uses the uncorrected flags.
+#'
+#' **Clusters.** With `clusters = TRUE` (default) the flagged units are
+#' grouped into clusters, within each direction of difference, and compared
+#' with the clusters that a share `alpha` of eligible units flagged at random
+#' produces on the same map ([sppt_clusters()]). Units in clusters beyond
+#' chance are marked in column `cluster_id` and outlined on the p-value map.
+#' At fine scales, where unit-level power is low and many flags are false
+#' positives, these clusters are the result to read: chance rarely produces
+#' large clusters of false positives. The cluster test needs polygon
+#' geometry.
 #'
 #' **Multiple testing.** No correction is applied by default. Simulation
-#' evidence shows that corrections remove much of the power at fine spatial
-#' scales, and that at coarse scales a stricter `alpha` achieves much the same
-#' as a correction; the sameness and arrangement tests and [sppt_clusters()]
-#' address the global question instead. Where a list of units with
-#' controlled error is wanted, `correction` applies a method of
-#' [stats::p.adjust()]. `"BY"` (Benjamini and Yekutieli) controls the false
-#' discovery rate under any dependence between units, which the fixed totals
-#' of the two patterns create, so it is the safe choice; `"BH"` assumes
-#' independent or positively dependent tests. With a correction, `pvalue`
-#' holds the raw p-values, `pvalue_adj` the adjusted ones, units are flagged
-#' on the adjusted values, the S index counts those flags, and the sameness
-#' test is not reported, because the number of units flagged by chance is no
-#' longer binomial with rate `alpha`. The arrangement test and the tiers use
-#' the raw p-values for the evidence surface and the corrected flags for the
-#' tiers.
+#' evidence shows that corrections applied to exact p-values control the
+#' false discovery rate, but at fine spatial scales they remove most of the
+#' power; the sameness, arrangement and cluster tests address the global
+#' question instead. Where a list of units with controlled error is wanted,
+#' `correction` applies a method of [stats::p.adjust()]. `"BY"` (Benjamini
+#' and Yekutieli) controls the false discovery rate under any dependence
+#' between units, which the fixed totals of the two patterns create, so it
+#' is the safe choice; `"BH"` assumes independent or positively dependent
+#' tests. With a correction, `pvalue` holds the raw p-values, `pvalue_adj` the
+#' adjusted ones, units are flagged on the adjusted values, the S index
+#' counts those flags, and the sameness test is not reported, because the
+#' number of units flagged by chance no longer follows from the unit tests
+#' alone. The arrangement test uses the raw p-values; the cluster test uses
+#' the corrected flags and is then conservative.
 #'
-#' **Number of replicates.** With `B = "auto"` (default) the number of
+#' **Number of replicates.** `B` matters only for bootstrap p-values and for
+#' the confidence intervals. With `B = "auto"` (default) the number of
 #' replicates is the largest of three requirements, rounded up to a number
 #' ending in 999: a minimum of 4999; a Monte Carlo standard error of a
 #' p-value at `alpha` no more than 10% of `alpha`, which needs
-#' \eqn{B \ge 100(1 - \alpha)/\alpha}; and, under a correction, a smallest
-#' attainable p-value, \eqn{1/(B + 1)}, small enough for the most significant
-#' unit to survive it, \eqn{B + 1 \ge n/\alpha} for most methods and
-#' \eqn{B + 1 \ge n H_n/\alpha} for BY, where \eqn{n} is the number of
-#' eligible units and \eqn{H_n = 1 + 1/2 + \cdots + 1/n}. So `B = "auto"`
-#' gives 4999 at `alpha = 0.05` without a correction, 9999 at `alpha = 0.01`,
-#' and 129,999 for BY at `alpha = 0.05` across 824 units. Large numbers of
-#' replicates are computed in blocks, so memory does not grow with `B`; the
-#' result is the same as the single-matrix calculation. The confidence
-#' interval option needs the full matrices, so with `calculate_ci = TRUE`
-#' memory grows with \eqn{n \times B}.
+#' \eqn{B \ge 100(1 - \alpha)/\alpha}; and, for bootstrap p-values under a
+#' correction, a smallest attainable p-value, \eqn{1/(B + 1)}, small enough
+#' for the most significant unit to survive it, \eqn{B + 1 \ge n/\alpha} for
+#' most methods and \eqn{B + 1 \ge n H_n/\alpha} for BY, where \eqn{n} is the
+#' number of eligible units and \eqn{H_n = 1 + 1/2 + \cdots + 1/n}. So
+#' `B = "auto"` gives 4999 at `alpha = 0.05` without a correction, 9999 at
+#' `alpha = 0.01`, and 129,999 for BY at `alpha = 0.05` across 824 units.
+#' Large numbers of replicates are computed in blocks, so memory does not
+#' grow with `B`. The confidence interval option needs the full matrices,
+#' so with `calculate_ci = TRUE` memory grows with \eqn{n \times B}.
 #'
 #' **Power.** `lambda_min`, the mean number of events per unit in the rarer
-#' pattern, governs power. Below 1.5 a low-power warning is issued and below
-#' 0.5 a critical warning; at those resolutions, read core and edge units
-#' rather than isolated flags, test the clusters with [sppt_clusters()], or
-#' aggregate to coarser units.
-#'
-#' **Confidence tiers.** With `arrangement = TRUE`, each flagged unit is
-#' placed in one tier:
-#' * `"core"`: inside a local Moran outline of the same direction;
-#' * `"edge"`: not core, but sharing a border (queen contiguity) with a core
-#'   unit whose difference has the same sign;
-#' * `"outside"`: any other flagged unit.
-#'
-#' Every tier is significant at `alpha`; the tiers add spatial context and
-#' rank confidence, they do not certify a difference as real. In simulation
-#' (21 crime type pairs, 7 spatial scales, 200 iterations, `alpha = 0.05`,
-#' medians across pairs) the share of flagged units that were true
-#' differences was 0.34 to 0.88 among all flagged units, 0.85 to 0.98 among
-#' core units and 0.81 to 0.97 among core plus edge units. Edge units are
-#' least informative when one direction dominates, because a widespread
-#' shift places flagged units next to clusters by chance; the console notes
-#' this case.
-#'
-#' Local Moran classifies units around the mean of the signed surface, so a
-#' unit is outlined as "test > base" only if its own difference is positive,
-#' and as "base > test" only if it is negative.
+#' pattern, governs power. Unit-level power falls as `lambda_min` falls,
+#' because a fixed number of events is divided among more units. Below 1.5
+#' a low-power warning is issued and below 0.5 a stronger one; at those
+#' resolutions, read the clusters beyond chance rather than single flagged
+#' units, or aggregate to coarser units.
 #'
 #' **Relation to published descriptions.** The original test (Andresen 2009)
-#' compared confidence intervals only; p-values, the sameness and
-#' arrangement tests and the tiers are later additions. The p-value here is
-#' the bounded form \eqn{(1 + r)/(B + 1)} rather than \eqn{r/B}.
+#' compared confidence intervals only; p-values, the sameness, arrangement
+#' and cluster tests and \eqn{S_D} are later additions. The bootstrap p-value
+#' here is the bounded form \eqn{(1 + r)/(B + 1)} rather than \eqn{r/B}.
 #'
 #' @param data An `sf` object with one row per spatial unit.
 #' @param group_col Character. Name of the column that uniquely identifies
@@ -143,25 +174,40 @@
 #'   to test that column against a random distribution of its events (see
 #'   Details); a single column is tested as `c("random", column)`, so that
 #'   positive differences mark units with more events than random.
+#' @param method `"permutation"` (default) or `"bootstrap"`: how unit-level
+#'   p-values are computed. `"bootstrap"` reproduces sppt 1.1.0 and earlier
+#'   and is calibrated only when the two patterns are of similar size,
+#'   within about 2:1. See Details.
+#' @param compare `"shares"` (default) or `"counts"`: test each unit for a
+#'   difference in its share of each pattern, or in its count. See Details.
+#' @param pvalue_type `"auto"` (default), `"mid"` or `"exact"`: the
+#'   permutation p-value. `"auto"` uses mid-p values without a correction
+#'   and exact p-values with one. Ignored for bootstrap p-values.
 #' @param B `"auto"` (default) or an integer of at least 99: the number of
-#'   bootstrap replicates. `"auto"` chooses it from `alpha`, the number of
-#'   eligible units and `correction` (see Details). An integer is used as
-#'   given; an odd value avoids ties.
-#' @param seed Integer or `NULL`. Random seed for reproducibility.
+#'   bootstrap replicates, for bootstrap p-values and confidence intervals.
+#'   `"auto"` chooses it from `alpha`, the number of eligible units and
+#'   `correction` (see Details). An integer is used as given; an odd value
+#'   avoids ties.
+#' @param seed Integer or `NULL`. Random seed for reproducibility (bootstrap
+#'   draws, the arrangement and cluster tests).
 #' @param alpha Numeric in (0, 1). Significance level for flagging a unit.
-#'   Default `0.05`. Where control of false discoveries is the priority and
-#'   the analysis is at census tracts or an equally coarse scale
-#'   (`lambda_min` above roughly 10 to 15), use `0.01`.
-#' @param calculate_pvalues Logical. Compute bootstrap p-values. Default
-#'   `TRUE`.
+#'   Default `0.05`, recommended as a general default.
+#' @param calculate_pvalues Logical. Compute p-values. Default `TRUE`.
 #' @param sameness_tau Numeric in (0, 1). Significance level for the sameness
 #'   test on the robust S index. Separate from `alpha`, which governs the
 #'   flagging of individual units. Default `0.05`.
-#' @param arrangement Logical. Run the arrangement test (global and local
-#'   Moran's I on the signed evidence surface) and assign confidence tiers.
-#'   Requires polygon geometry. Default `TRUE`.
+#' @param arrangement Logical. Run the arrangement test (global Moran's I on
+#'   the signed evidence surface). Requires polygon geometry. Default
+#'   `TRUE`.
 #' @param nsim_moran Integer. Permutations for the global Moran's I test.
 #'   Default `999`.
+#' @param clusters Logical. Run the cluster test ([sppt_clusters()]) and
+#'   outline clusters beyond chance on the p-value map. Requires polygon
+#'   geometry. Default `TRUE`.
+#' @param cluster_rule `"one_gap"` (default) or `"contiguous"`: when flagged
+#'   units join a cluster (see [sppt_clusters()]).
+#' @param cluster_nsim Integer. Null draws for the cluster test. Default
+#'   `999`.
 #' @param correction Character. Multiple testing correction, a method of
 #'   [stats::p.adjust()]: `"none"` (default), `"BY"`, `"BH"`, `"bonferroni"`,
 #'   `"holm"`, `"hochberg"` or `"hommel"`. See Details.
@@ -178,9 +224,11 @@
 #'   errors of the other pattern instead of 1.96, so at fine scales with
 #'   many such units overlap flags far more units than the p-values; a note
 #'   is printed when they are at least 20% of eligible units.
-#' @param fix_base Logical. If `TRUE`, the base pattern is not bootstrapped
-#'   and its observed proportions are treated as fixed. This gives an
-#'   asymmetric test, intended only for comparison against a known reference
+#' @param fix_base Logical. If `TRUE`, the base pattern's observed shares are
+#'   treated as known: with permutation p-values each unit's test count is
+#'   compared with a binomial distribution at the base share, and with
+#'   bootstrap p-values the base is not resampled. This gives an asymmetric
+#'   test, intended only for comparison against a known reference
 #'   distribution. Default `FALSE`.
 #' @param random_by How the random distribution spreads events when one
 #'   pattern is `"random"`. `"exposure"` (default): in proportion to each
@@ -190,10 +238,10 @@
 #' @param use_percentages Logical. Express proportions as percentages
 #'   (0-100) rather than as proportions (0-1). Default `TRUE`.
 #' @param similarity Logical. Compute the degree of similarity \eqn{S_D}
-#'   (see Details and [sppt_similarity()]). Default `FALSE`, because it takes
-#'   extra bootstraps.
-#' @param similarity_level Numeric in (0, 1). Probability that a retest of
-#'   the redistributed patterns gives \eqn{S \ge 1 - \alpha}. Default 0.95.
+#'   (see Details and [sppt_similarity()]). Default `FALSE`.
+#' @param similarity_level Numeric in (0, 1). Bootstrap p-values only:
+#'   probability that a retest of the redistributed patterns gives
+#'   \eqn{S \ge 1 - \alpha}. Default 0.95.
 #' @param verbose Logical. Print the test summary to the console. Default
 #'   `TRUE`.
 #' @param create_maps Logical. Build the maps and print them. The maps are
@@ -220,22 +268,21 @@
 #' \describe{
 #'   \item{`base_prop`, `test_prop`}{Observed share of base and test events
 #'     in each unit.}
-#'   \item{`difference`}{`test_prop` minus `base_prop`.}
+#'   \item{`difference`}{`test_prop` minus `base_prop`; with
+#'     `compare = "counts"`, the test count minus the base count.}
 #'   \item{`lambda_min`}{Mean events per unit for the rarer pattern (the same
 #'     for every row).}
 #'   \item{`low_power_warning`}{`TRUE` when `lambda_min < 1.5`.}
-#'   \item{`pvalue`}{Bootstrap p-value; `NA` for units empty in both
-#'     patterns.}
+#'   \item{`pvalue`}{Unit p-value; `NA` for units empty in both patterns.}
 #'   \item{`pvalue_adj`}{Adjusted p-value (only with a `correction`).}
 #'   \item{`sig_pvalue`}{1 if the unit is flagged at `alpha` (on the adjusted
 #'     p-value under a correction), otherwise 0.}
 #'   \item{`sig_pvalue_dir`}{1 = test > base, -1 = base > test, 0 = not
 #'     significant.}
-#'   \item{`signed_evidence`}{\eqn{\mathrm{sign}(d) \times -\log_{10}(p)}.}
-#'   \item{`moran_hh`, `moran_ll`, `moran_cluster`}{Local Moran clusters of
-#'     the signed evidence surface (arrangement test only).}
-#'   \item{`confidence_tier`}{`"core"`, `"edge"` or `"outside"` for flagged
-#'     units, `NA` otherwise (arrangement test only).}
+#'   \item{`signed_evidence`}{\eqn{\mathrm{sign}(d) \times -\log_{10}(p)},
+#'     with p bounded below by machine precision.}
+#'   \item{`cluster_id`}{The cluster beyond chance that a flagged unit
+#'     belongs to (1 = largest), `NA` otherwise (cluster test only).}
 #'   \item{`ci_lower`, `ci_upper`, `ci_lower_test`, `ci_upper_test`}{Marginal
 #'     confidence bounds for base and test (CI only).}
 #'   \item{`intervals_overlap`}{1 = intervals overlap (similar), 0 = they do
@@ -243,12 +290,12 @@
 #'   \item{`sig_ci_dir`}{Direction of CI-based differences (CI only).}
 #' }
 #' The attribute `"sppt_summary"` holds the robust S index, \eqn{S_D} with
-#' `similarity = TRUE` (element `similarity`), the sameness and
-#' arrangement tests, the tier counts and the settings; `summary()` prints
-#' it. The attribute `"sppt_maps"` holds the maps as a named list of
-#' `ggplot` objects (`difference`, `pvalue`, `tiers` with the arrangement
-#' test, and `ci` with CI); use [sppt_map()] or `plot()` to redraw them with
-#' a different layout.
+#' `similarity = TRUE` (element `similarity`), the sameness, arrangement
+#' and cluster tests and the settings; `summary()` prints it. The full
+#' cluster test is in attribute `"sppt_clusters"`. The attribute
+#' `"sppt_maps"` holds the maps as a named list of `ggplot` objects
+#' (`difference`, `pvalue`, and `ci` with CI); use [sppt_map()] or `plot()`
+#' to redraw them with a different layout.
 #'
 #' @references
 #' Andresen, M.A. (2009). Testing for similarity in area-based spatial
@@ -264,21 +311,38 @@
 #' test. *Annals of the American Association of Geographers*, in press.
 #' \doi{10.1080/24694452.2026.2733304}
 #'
+#' Lancaster, H.O. (1961). Significance tests in discrete distributions.
+#' *Journal of the American Statistical Association*, 56(294), 223-234.
+#'
 #' @seealso [sppt_longitudinal()], [sppt_sameness()], [sppt_similarity()],
 #'   [sppt_clusters()],
 #'   [sppt_map()], [vancouver_ct]
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
 #'             count_col = c("BNER2003", "BNER2025"),
-#'             B = 199, seed = 42, create_maps = FALSE)
+#'             seed = 42, create_maps = FALSE)
 #' summary(res)
 #' table(res$sig_pvalue_dir)
-#' table(res$confidence_tier, useNA = "ifany")
+#' table(res$cluster_id, useNA = "ifany")
+#'
+#' # Counts rather than shares
+#' res_c <- sppt(vancouver_ct, group_col = "id",
+#'               count_col = c("BNER2003", "BNER2025"), compare = "counts",
+#'               seed = 42, verbose = FALSE, create_maps = FALSE)
+#'
+#' # The bootstrap version of sppt 1.1.0
+#' res_b <- sppt(vancouver_ct, group_col = "id",
+#'               count_col = c("BNER2003", "BNER2025"),
+#'               method = "bootstrap", B = 199, seed = 42,
+#'               verbose = FALSE, create_maps = FALSE)
 #'
 #' @export
 sppt <- function(data,
                  group_col          = "group",
                  count_col,
+                 method             = c("permutation", "bootstrap"),
+                 compare            = c("shares", "counts"),
+                 pvalue_type        = c("auto", "mid", "exact"),
                  B                  = "auto",
                  seed               = NULL,
                  alpha              = 0.05,
@@ -286,6 +350,9 @@ sppt <- function(data,
                  sameness_tau       = 0.05,
                  arrangement        = TRUE,
                  nsim_moran         = 999L,
+                 clusters           = TRUE,
+                 cluster_rule       = c("one_gap", "contiguous"),
+                 cluster_nsim       = 999L,
                  correction         = "none",
                  calculate_ci       = FALSE,
                  conf_level         = 0.85,
@@ -317,6 +384,13 @@ sppt <- function(data,
     stop("`group_col` '", group_col, "' does not uniquely identify rows.",
          call. = FALSE)
 
+  method       <- match.arg(method)
+  pvalue_type  <- match.arg(pvalue_type)
+  cluster_rule <- match.arg(cluster_rule)
+  compare      <- match.arg(compare)
+  perm <- method == "permutation"
+  by_count <- compare == "counts"
+
   # One column, or one column and "random": test the column against a random
   # allocation of its events to the units.
   if (!is.character(count_col) || !length(count_col) %in% 1:2)
@@ -328,6 +402,27 @@ sppt <- function(data,
   if (all(is_rand))
     stop("At most one element of `count_col` can be \"random\".", call. = FALSE)
   random_mode <- any(is_rand)
+  if (by_count) {
+    if (!perm)
+      stop("`compare = \"counts\"` needs permutation p-values ",
+           "(method = \"permutation\").", call. = FALSE)
+    if (random_mode)
+      stop("`compare = \"counts\"` does not apply against a random ",
+           "distribution, which holds the observed total.", call. = FALSE)
+    if (fix_base)
+      stop("`fix_base` does not apply with `compare = \"counts\"`.",
+           call. = FALSE)
+    if (calculate_ci) {
+      warning("`calculate_ci` is not available with `compare = ",
+              "\"counts\"`; p-values are used.", call. = FALSE)
+      calculate_ci <- FALSE
+    }
+    if (isTRUE(similarity)) {
+      warning("S_D is not defined for counts, because the totals are not ",
+              "held fixed; not computed.", call. = FALSE)
+      similarity <- FALSE
+    }
+  }
   if (random_mode) {
     count_col[is_rand] <- "random"
     if (fix_base)
@@ -380,6 +475,10 @@ sppt <- function(data,
   if (!is.numeric(nsim_moran) || length(nsim_moran) != 1L || nsim_moran < 99L)
     stop("`nsim_moran` must be a single integer >= 99.", call. = FALSE)
   nsim_moran <- as.integer(nsim_moran)
+  if (!is.numeric(cluster_nsim) || length(cluster_nsim) != 1L ||
+      cluster_nsim < 99L)
+    stop("`cluster_nsim` must be a single integer >= 99.", call. = FALSE)
+  cluster_nsim <- as.integer(cluster_nsim)
 
   if (!is.numeric(conf_level) || length(conf_level) != 1L ||
       conf_level <= 0 || conf_level >= 1)
@@ -393,7 +492,21 @@ sppt <- function(data,
                                            "export_results")
   }
 
-  if (fix_base)
+  # Permutation p-value type: mid-p without a correction, exact with one.
+  # S_D always uses the uncorrected flags.
+  p_type  <- if (pvalue_type == "auto")
+    (if (correction == "none") "mid" else "exact") else pvalue_type
+  sd_type <- if (pvalue_type == "auto") "mid" else pvalue_type
+  if (!perm && pvalue_type != "auto")
+    warning("`pvalue_type` applies to permutation p-values only; ",
+            "bootstrap p-values are used as they are.", call. = FALSE)
+  if (perm && calculate_pvalues && correction != "none" && p_type == "mid")
+    warning("Mid-p values are not guaranteed to be valid, so the ",
+            "correction's error control is not guaranteed; use ",
+            "pvalue_type = \"auto\" or \"exact\" with a correction.",
+            call. = FALSE)
+
+  if (fix_base && !perm)
     warning(
       "fix_base = TRUE produces an asymmetric test: the base variable is not\n",
       "bootstrapped, which is inconsistent with the symmetric design principle\n",
@@ -403,6 +516,16 @@ sppt <- function(data,
       "smallest attainable value, 1/(B+1), regardless of alpha. The sameness\n",
       "test on the S index is not calibrated for this variant. Not\n",
       "recommended for standard use.",
+      call. = FALSE
+    )
+  if (fix_base && perm)
+    warning(
+      "fix_base = TRUE produces an asymmetric test: the base shares are\n",
+      "treated as known, and each unit's test count is compared with a\n",
+      "binomial distribution at the base share. A unit where the base has no\n",
+      "events but the test pattern has some gets p = 0. Intended only for\n",
+      "comparison against a known reference distribution; not recommended\n",
+      "for standard use.",
       call. = FALSE
     )
 
@@ -418,6 +541,7 @@ sppt <- function(data,
     x[is.na(x)] <- 0L
     x
   }
+  p_ref <- NULL
   if (random_mode) {
     # The random pattern holds the observed total, spread over the units in
     # proportion to their exposure (area, length, a column, or equal). Its
@@ -444,10 +568,13 @@ sppt <- function(data,
   n_zero     <- sum(zero_mask)
   n_eligible <- n_units - n_zero
 
-  B_info <- choose_B(alpha, n_eligible, correction)
+  # B is needed for bootstrap p-values and for confidence intervals
+  need_B <- !perm || calculate_ci
+  B_info <- choose_B(alpha, n_eligible, if (perm) "none" else correction)
   if (B_auto) {
     B <- B_info$B
-  } else if (calculate_pvalues && correction != "none" && B < B_info$B_correction) {
+  } else if (!perm && calculate_pvalues && correction != "none" &&
+             B < B_info$B_correction) {
     warning(sprintf(paste0(
       "With correction = \"%s\" and %d eligible units, no unit can be ",
       "flagged unless B >= %d: the smallest attainable p-value, 1/(B + 1), ",
@@ -462,37 +589,24 @@ sppt <- function(data,
 
   # -- 3. lambda_min and decision tier ----------------------------------------
   lambda_min <- min(N_a, N_b) / n_units
-
-  decision_tier <- if (lambda_min >= 17) {
-    "Coarse scale (lambda_min >= 17): CI and PV methods both reliable. PV alpha = 0.05; FDR-priority use alpha = 0.01."
-  } else if (lambda_min >= 6) {
-    "Medium-high scale (6 <= lambda_min < 17): PV alpha = 0.05 recommended; FDR-priority use alpha = 0.01 once lambda_min is above about 10."
-  } else if (lambda_min >= 1.5) {
-    "Medium scale (1.5 <= lambda_min < 6): PV alpha = 0.05 recommended."
-  } else if (lambda_min >= 0.5) {
-    "Fine scale (0.5 <= lambda_min < 1.5): power is limited; interpret core and edge units rather than isolated flags."
-  } else {
-    "Very fine scale (lambda_min < 0.5): all methods have severely limited power. Consider aggregating to a coarser spatial unit."
-  }
+  decision_tier <- power_tier(lambda_min)
 
   if (lambda_min < 0.5) {
     warning(sprintf(paste0(
-      "\n*** CRITICAL POWER WARNING ***\n",
-      "lambda_min = %.3f (< 0.5). At this spatial resolution, all methods\n",
-      "have severely limited statistical power and FDR exceeds power under\n",
-      "all significance thresholds. Results should not be interpreted as\n",
-      "reliable spatial pattern estimates. Consider aggregating to a coarser\n",
-      "spatial unit where lambda_min >= 1.5."), lambda_min), call. = FALSE)
+      "\n*** VERY LOW POWER ***\n",
+      "lambda_min = %.3f (< 0.5). At this spatial resolution unit-level power\n",
+      "is very low and most flagged units may be false positives. Read the\n",
+      "clusters beyond chance (outlined on the p-value map; see\n",
+      "sppt_clusters()) rather than single units, or aggregate to a coarser\n",
+      "spatial unit."), lambda_min), call. = FALSE)
   } else if (lambda_min < 1.5) {
     warning(sprintf(paste0(
-      "\n*** LOW POWER WARNING ***\n",
-      "lambda_min = %.3f (< 1.5). At this spatial resolution, statistical\n",
-      "power is limited. P-values will be computed but should be interpreted\n",
-      "cautiously. What the test detects at this resolution is more spatially\n",
-      "coherent than chance, while false positives are scattered: interpret\n",
-      "core and edge units (column confidence_tier) rather than isolated\n",
-      "flags, test the clusters with sppt_clusters(), or aggregate to a\n",
-      "coarser spatial unit where lambda_min >= 1.5."),
+      "\n*** LOW POWER ***\n",
+      "lambda_min = %.3f (< 1.5). At this spatial resolution unit-level power\n",
+      "is low and false positives are a large share of flagged units. Chance\n",
+      "rarely produces large clusters of false positives: read the clusters\n",
+      "beyond chance (outlined on the p-value map; see sppt_clusters()) rather\n",
+      "than single units, or aggregate to a coarser spatial unit."),
       lambda_min), call. = FALSE)
   }
 
@@ -508,7 +622,11 @@ sppt <- function(data,
                   else sprintf("%s (N = %d)", test_name, N_b)))
   say(field_lines("Units", n_units))
   say(field_lines("lambda_min", sprintf("%.3f", lambda_min)))
-  say(field_lines("Bootstrap B", sprintf("%d (%s)", B, B_note)))
+  if (calculate_pvalues)
+    say(field_lines("Method", method_label(method, p_type, random_mode,
+                                           fix_base, by_count)))
+  if (need_B)
+    say(field_lines("Bootstrap B", sprintf("%d (%s)", B, B_note)))
   if (calculate_pvalues)
     say(field_lines("alpha", sprintf("%.3f", alpha)))
   if (calculate_pvalues && correction != "none")
@@ -516,7 +634,7 @@ sppt <- function(data,
   if (calculate_ci)
     say(field_lines("CI level", sprintf("%.1f%% (marginal overlap)",
                                         conf_level * 100)))
-  say(field_lines("Decision tier", decision_tier))
+  say(field_lines("Power", decision_tier))
   say(rule_line("-"))
 
   # -- 5. Observed proportions and difference ---------------------------------
@@ -524,45 +642,63 @@ sppt <- function(data,
 
   prop_a <- if (N_a > 0) counts_a / N_a * scale_factor else rep(0, n_units)
   prop_b <- if (N_b > 0) counts_b / N_b * scale_factor else rep(0, n_units)
-  obs_diff <- prop_b - prop_a   # test minus base
+  # Test minus base: shares, or counts with compare = "counts"
+  obs_diff <- if (by_count) counts_b - counts_a else prop_b - prop_a
 
-  # -- 6. Shared bootstrap ----------------------------------------------------
-  # One multinomial draw per variable, B replicates, shared by CI and PV.
-  # Drawing counts from the multinomial of observed shares is the closed form
-  # of resampling events at their observed locations and re-aggregating.
-  # When the n x B matrices would be large and no intervals are needed, the
-  # p-values are computed in blocks of replicates instead (blocked_counts()),
-  # which gives the same result without holding the matrices in memory.
   valid_bootstrap <- N_a > 0L && N_b > 0L
   if (!valid_bootstrap)
     warning("One or both count columns sum to zero. No inference possible.",
             call. = FALSE)
-  active   <- !zero_mask
+  active <- !zero_mask
+
+  # -- 6a. Permutation p-values -----------------------------------------------
+  # Exact, from each unit's permutation (or, against known shares, binomial)
+  # distribution, with the probability that the unit is flagged by chance.
+  perm_res <- NULL
+  if (perm && calculate_pvalues && valid_bootstrap) {
+    perm_res <- if (random_mode) {
+      perm_tests(numeric(n_units), counts_obs, active, alpha, p_type,
+                 "known", q = p_ref)
+    } else if (fix_base) {
+      perm_tests(counts_a, counts_b, active, alpha, p_type, "known",
+                 q = counts_a / N_a)
+    } else {
+      perm_tests(counts_a, counts_b, active, alpha, p_type,
+                 if (by_count) "counts" else "shares")
+    }
+  }
+
+  # -- 6b. Shared bootstrap ---------------------------------------------------
+  # For bootstrap p-values and for confidence intervals. One multinomial draw
+  # per variable, B replicates, shared by CI and PV. Drawing counts from the
+  # multinomial of observed shares is the closed form of resampling events at
+  # their observed locations and re-aggregating. When the n x B matrices
+  # would be large and no intervals are needed, the p-values are computed in
+  # blocks of replicates instead (blocked_counts()), which gives the same
+  # result without holding the matrices in memory.
   max_cells <- getOption("sppt.max_cells", 2.5e7)
-  blocked  <- valid_bootstrap && !calculate_ci &&
+  boot_pv  <- !perm && calculate_pvalues
+  blocked  <- valid_bootstrap && boot_pv && !calculate_ci &&
     as.numeric(n_units) * B > max_cells
   r_count  <- NULL
 
-  if (valid_bootstrap && random_mode) {
+  if (valid_bootstrap && random_mode && boot_pv) {
     # Monte Carlo test against the random distribution. That distribution is
     # known, so only the random allocations vary: B allocations of the
     # observed total, and each unit's observed share compared with the
     # envelope of its shares across them. Resampling the observed pattern as
     # well would count its sampling variation twice.
-    if (calculate_pvalues)
-      r_count <- random_counts(sum(counts_obs), p_ref, B, scale_factor,
-                               counts_obs, active)
-  } else if (valid_bootstrap) {
+    r_count <- random_counts(sum(counts_obs), p_ref, B, scale_factor,
+                             counts_obs, active)
+  } else if (valid_bootstrap && !random_mode && (boot_pv || calculate_ci)) {
     p_a <- counts_a / N_a
     p_b <- counts_b / N_b
     if (blocked) {
-      if (calculate_pvalues) {
-        say(field_lines("Note", sprintf(
-          "computing p-values in blocks (%d units x %d replicates)",
-          n_units, B)))
-        r_count <- blocked_counts(N_a, N_b, p_a, p_b, B, fix_base,
-                                  scale_factor, obs_diff, active)
-      }
+      say(field_lines("Note", sprintf(
+        "computing p-values in blocks (%d units x %d replicates)",
+        n_units, B)))
+      r_count <- blocked_counts(N_a, N_b, p_a, p_b, B, fix_base,
+                                scale_factor, obs_diff, active)
     } else {
       boot_a <- if (fix_base) {
         matrix(rep(p_a * scale_factor, B), nrow = n_units, ncol = B)
@@ -573,29 +709,34 @@ sppt <- function(data,
       boot_b <- matrix(stats::rmultinom(B, size = N_b, prob = p_b),
                        nrow = n_units) / N_b * scale_factor
 
-      # Centred difference distribution for p-values
-      boot_diffs_c <- boot_b - boot_a
-      boot_diffs_c <- boot_diffs_c - rowMeans(boot_diffs_c)
-      if (calculate_pvalues)
+      if (boot_pv) {
+        # Centred difference distribution for p-values
+        boot_diffs_c <- boot_b - boot_a
+        boot_diffs_c <- boot_diffs_c - rowMeans(boot_diffs_c)
         r_count <- rowSums(abs(boot_diffs_c[active, , drop = FALSE]) >=
                              abs(obs_diff[active]))
-      rm(boot_diffs_c)
+        rm(boot_diffs_c)
+      }
       if (!calculate_ci) rm(boot_a, boot_b)
     }
   }
 
-  # -- 7. Bootstrap p-values --------------------------------------------------
+  # -- 7. Unit p-values and flags ---------------------------------------------
   pvalue     <- rep(NA_real_, n_units)
   pvalue_adj <- rep(NA_real_, n_units)
   sig_pvalue <- rep(NA_integer_, n_units)
   sig_pv_dir <- rep(NA_integer_, n_units)
 
   if (calculate_pvalues && valid_bootstrap) {
-    # Bounded Monte Carlo p-value: p = (1 + r) / (B + 1), where r counts the
-    # centred bootstrap differences at least as large in absolute value as
-    # the observed difference. The unbounded form r / B admits p = 0, which
-    # is anti-conservative and unbounded on the -log10 scale.
-    pvalue[active] <- (1 + r_count) / (B + 1)
+    if (perm) {
+      pvalue <- perm_res$p
+    } else {
+      # Bounded Monte Carlo p-value: p = (1 + r) / (B + 1), where r counts
+      # the centred bootstrap differences at least as large in absolute value
+      # as the observed difference. The unbounded form r / B admits p = 0,
+      # which is anti-conservative and unbounded on the -log10 scale.
+      pvalue[active] <- (1 + r_count) / (B + 1)
+    }
 
     # Under a correction units are flagged on the adjusted p-values; the raw
     # p-values are kept for the evidence surface and for reporting.
@@ -618,7 +759,6 @@ sppt <- function(data,
   if (calculate_ci && valid_bootstrap) {
     ql <- (1 - conf_level) / 2
     qu <- 1 - ql
-    active <- !zero_mask
 
     ci_lower[active]      <- apply(boot_a[active, , drop = FALSE], 1,
                                    stats::quantile, probs = ql)
@@ -648,13 +788,15 @@ sppt <- function(data,
   if (calculate_pvalues && valid_bootstrap && n_eligible > 0L) {
     n_sig_pv   <- sum(sig_pvalue[!zero_mask] == 1L, na.rm = TRUE)
     s_index_pv <- 1 - n_sig_pv / n_eligible
-    # Only calibrated for uncorrected p-values under the symmetric bootstrap:
-    # a correction moves the null flagging rate away from alpha (under
-    # sameness it flags no unit at all in most samples), and fix_base = TRUE
-    # breaks it at sparse units.
-    if (correction == "none" && !fix_base)
-      sameness <- sppt_sameness(s_index_pv, n_sig_pv, n_eligible, alpha,
-                                tau = sameness_tau)
+    # Calibrated for uncorrected p-values: a correction moves the null
+    # flagging rate away from the unit tests' own (under sameness it flags no
+    # unit at all in most samples). Under the permutation test each unit's
+    # flagging rate is known exactly; under the bootstrap it is taken as
+    # alpha, which fix_base = TRUE breaks at sparse units.
+    if (correction == "none" && (perm || !fix_base))
+      sameness <- sppt_sameness(
+        s_index_pv, n_sig_pv, n_eligible, alpha, tau = sameness_tau,
+        flag_rates = if (perm) perm_res$att[!zero_mask])
   }
 
   # No sameness test for the CI-based index: the null flagging rate of the
@@ -671,63 +813,84 @@ sppt <- function(data,
   }
 
   # Degree of similarity, S_D, on the uncorrected flags (see Details). The
-  # search restores the random-number state, so nothing else changes.
+  # bootstrap search restores the random-number state, so nothing else
+  # changes; the permutation search draws no random numbers.
   if (want_similarity) {
     if (calculate_pvalues && valid_bootstrap && n_eligible > 0L) {
-      similarity <- similarity_search(
-        counts_a, counts_b, base_name = base_name, test_name = test_name,
-        alpha = alpha,
-        B = if (correction == "none") B else
-          choose_B(alpha, n_eligible, "none")$B,
-        level = similarity_level, fix_base = fix_base,
-        random_side = if (random_mode) (if (is_rand[1L]) "base" else "test"))
+      similarity <- if (perm) {
+        if (random_mode) {
+          similarity_perm(numeric(n_units), counts_obs, active, base_name,
+                          test_name, alpha, sd_type, "known", q = p_ref,
+                          observed_name = obs_name)
+        } else if (fix_base) {
+          similarity_perm(counts_a, counts_b, active, base_name, test_name,
+                          alpha, sd_type, "known", q = counts_a / N_a,
+                          observed_name = test_name)
+        } else {
+          similarity_perm(counts_a, counts_b, active, base_name, test_name,
+                          alpha, sd_type)
+        }
+      } else {
+        similarity_search(
+          counts_a, counts_b, base_name = base_name, test_name = test_name,
+          alpha = alpha,
+          B = if (correction == "none") B else
+            choose_B(alpha, n_eligible, "none")$B,
+          level = similarity_level, fix_base = fix_base,
+          random_side = if (random_mode) (if (is_rand[1L]) "base" else "test"))
+      }
     } else {
       similarity <- NULL
-      warning("S_D needs p-values from a valid bootstrap; not computed.",
-              call. = FALSE)
+      warning("S_D needs p-values; not computed.", call. = FALSE)
     }
   } else {
     similarity <- NULL
   }
 
-  # -- 10. Spatial arrangement and confidence tiers ---------------------------
-  # Under sameness the per-unit p-values are uniform, so the signed surface
-  # sign(difference) x -log10(p) carries no spatial structure. High-high marks
-  # clusters of "test > base", low-low clusters of "base > test". Zero-zero
-  # units are dropped rather than filled, since a block of identical filled
-  # values would itself register as autocorrelation.
+  # -- 10. Spatial arrangement ------------------------------------------------
+  # Under sameness the per-unit p-values carry no spatial structure, so the
+  # signed surface sign(difference) x -log10(p) is not autocorrelated.
+  # Zero-zero units are dropped rather than filled, since a block of
+  # identical filled values would itself register as autocorrelation.
   arrange_res <- NULL
   if (isTRUE(arrangement) && calculate_pvalues && valid_bootstrap &&
       n_eligible > 2L) {
     arrange_res <- tryCatch(
-      arrangement_test(data, obs_diff, pvalue, zero_mask, sig_pv_dir,
-                       nsim_moran),
+      arrangement_test(data, obs_diff, pvalue, zero_mask, nsim_moran),
       error = function(e) {
-        warning("Arrangement test failed, so no tiers are assigned: ",
-                conditionMessage(e), call. = FALSE)
+        warning("Arrangement test failed: ", conditionMessage(e),
+                call. = FALSE)
         NULL
       })
   }
 
-  # Widespread shift: one direction holds at least 80% of flagged units and
-  # at least half of those lie outside any cluster. Clusters can then sit on
-  # top of a citywide difference, and edge units carry less information.
-  wide_shift <- FALSE
-  if (!is.null(arrange_res)) {
-    n_up <- sum(sig_pv_dir ==  1L, na.rm = TRUE)
-    n_dn <- sum(sig_pv_dir == -1L, na.rm = TRUE)
-    n_flag_tot <- n_up + n_dn
-    if (n_flag_tot > 0L) {
-      dom   <- if (n_up >= n_dn) 1L else -1L
-      n_dom <- max(n_up, n_dn)
-      n_dom_out <- sum(sig_pv_dir == dom & !is.na(arrange_res$tier) &
-                         arrange_res$tier == "outside", na.rm = TRUE)
-      wide_shift <- n_dom / n_flag_tot >= 0.8 && n_dom_out / n_dom >= 0.5
-      arrange_res$dominant_share <- n_dom / n_flag_tot
+  # -- 11. Clusters of flagged units ------------------------------------------
+  # Clusters within direction against the clusters that a share alpha of
+  # eligible units flagged at random produces on this map.
+  cl_res   <- NULL
+  cl_sum   <- NULL
+  cl_note  <- NULL
+  if (isTRUE(clusters) && calculate_pvalues && valid_bootstrap &&
+      n_eligible > 0L) {
+    if (!is_polygon_layer(data)) {
+      cl_note <- "not computed: the cluster test needs polygon geometry"
+    } else {
+      cl_res <- tryCatch(
+        cluster_test(data, sig_pv_dir, alpha, rule = cluster_rule,
+                     nsim = cluster_nsim, base_name = base_name,
+                     test_name = test_name),
+        error = function(e) {
+          warning("Cluster test failed: ", conditionMessage(e),
+                  call. = FALSE)
+          NULL
+        })
+      if (!is.null(cl_res))
+        cl_sum <- cluster_summary(cl_res, sig_pv_dir,
+                                  corrected = correction != "none")
     }
   }
 
-  # -- 11. Append result columns ----------------------------------------------
+  # -- 12. Append result columns ----------------------------------------------
   result <- data
   if (random_mode) result[["random"]] <- round(counts_rand, 6)
   result$base_prop         <- round(prop_a, 6)
@@ -737,19 +900,14 @@ sppt <- function(data,
   result$low_power_warning <- lambda_min < 1.5
 
   if (calculate_pvalues) {
-    result$pvalue          <- round(pvalue, 6)
-    if (correction != "none") result$pvalue_adj <- round(pvalue_adj, 6)
+    result$pvalue          <- signif(pvalue, 6)
+    if (correction != "none") result$pvalue_adj <- signif(pvalue_adj, 6)
     result$sig_pvalue      <- sig_pvalue
     result$sig_pvalue_dir  <- sig_pv_dir
     result$signed_evidence <- round(
       sign(obs_diff) * -log10(pmax(pvalue, .Machine$double.eps)), 6)
   }
-  if (!is.null(arrange_res)) {
-    result$moran_hh        <- arrange_res$hh
-    result$moran_ll        <- arrange_res$ll
-    result$moran_cluster   <- arrange_res$cluster
-    result$confidence_tier <- arrange_res$tier
-  }
+  if (!is.null(cl_res)) result$cluster_id <- cl_res$significant
   if (calculate_ci) {
     result$ci_lower          <- round(ci_lower, 6)
     result$ci_upper          <- round(ci_upper, 6)
@@ -759,7 +917,7 @@ sppt <- function(data,
     result$sig_ci_dir        <- sig_ci_dir
   }
 
-  # -- 12. Console results ----------------------------------------------------
+  # -- 13. Console results ----------------------------------------------------
   if (calculate_pvalues && !is.na(s_index_pv)) {
     say(field_lines("Robust S", sprintf("%.4f (%d of %d units differ)",
                                         s_index_pv, n_sig_pv, n_eligible)))
@@ -784,13 +942,13 @@ sppt <- function(data,
       } else if (isTRUE(sameness$same))
         "no more different than two realisations of one process"
       else "more different than two realisations of one process")))
-    if (n_eligible < n_units * 0.75)
+    if (!perm && n_eligible < n_units * 0.75)
       say(field_lines("", paste("Many units are empty in both patterns;",
                                 "the sameness test is conservative here.")))
   } else if (calculate_pvalues && !is.na(s_index_pv) && correction != "none") {
     say(field_lines("Sameness", paste(
       "not reported: under a correction the number of units flagged by",
-      "chance is no longer binomial with rate alpha")))
+      "chance no longer follows from the unit tests")))
   } else if (calculate_pvalues && !is.na(s_index_pv) && fix_base) {
     say(field_lines("Sameness", "not reported (not calibrated for fix_base = TRUE)"))
   }
@@ -806,30 +964,20 @@ sppt <- function(data,
         "prefer the p-values at this scale"), 100 * ci_one_empty)))
   }
 
-  if (!is.null(arrange_res)) {
+  if (!is.null(arrange_res))
     say(field_lines("Arrangement", sprintf(
       "Moran's I = %+.3f on signed evidence, p %s (%d permutations)",
       arrange_res$moran_I, fmt_p(arrange_res$moran_p), arrange_res$nsim)))
-    say(field_lines("Clusters", sprintf(
-      "%d units %s > %s; %d units %s > %s", arrange_res$n_hh, test_name,
-      base_name, arrange_res$n_ll, base_name, test_name)))
-    say(field_lines("Tiers", sprintf(
-      "%d core, %d edge, %d outside (core = inside a cluster; edge = borders a core unit with the same sign)",
-      arrange_res$n_core, arrange_res$n_edge, arrange_res$n_outside)))
-    if (wide_shift && arrange_res$n_edge > 0L)
-      say(field_lines("Note", sprintf(paste(
-        "%.0f%% of flagged units share one direction. Edge units are still",
-        "significant, but a widespread shift places flagged units beside",
-        "clusters by chance; weigh core units more heavily."),
-        100 * arrange_res$dominant_share)))
-  }
+  if (!is.null(cl_sum))
+    say(cluster_lines(cl_sum, base_name, test_name))
+  if (!is.null(cl_note))
+    say(field_lines("Clusters", cl_note))
 
   # Two-way verdict: the count question and the arrangement question are
   # separate, and the pair says more than either alone.
   if (!is.null(sameness) && !is.na(sameness$p_value) && !is.null(arrange_res)) {
     say("\n", verdict_table(!isTRUE(sameness$same),
-                             isTRUE(arrange_res$clustered), wide_shift),
-        sep = "")
+                             isTRUE(arrange_res$clustered)), sep = "")
   }
 
   if (n_zero > 0L)
@@ -838,28 +986,32 @@ sppt <- function(data,
       n_zero)))
   say(rule_line("="), "\n", sep = "")
 
-  # -- 13. Summary attribute and class ----------------------------------------
+  # -- 14. Summary attribute and class ----------------------------------------
   attr(result, "sppt_summary") <- list(
     base_name        = base_name,
     random           = if (random_mode) list(side = if (is_rand[1L]) "base"
-                                             else "test", by = expo$by),
+                                             else "test", by = expo$by,
+                                             p_ref = p_ref),
     test_name        = test_name,
+    method           = method,
+    compare          = compare,
+    pvalue_type      = if (perm && calculate_pvalues) p_type else NULL,
+    sd_type          = if (perm) sd_type else NULL,
     n_units          = n_units,
     n_eligible       = n_eligible,
     n_zero           = n_zero,
+    active           = active,
     lambda_min       = lambda_min,
-    B                = B,
+    B                = if (need_B) B else NA_integer_,
     alpha            = if (calculate_pvalues) alpha else NULL,
     correction       = correction,
-    B_note           = B_note,
+    B_note           = if (need_B) B_note else NULL,
     s_index_pv       = s_index_pv,
     similarity       = similarity,
     n_sig_pv         = n_sig_pv,
     sameness         = sameness,
-    arrangement      = if (is.null(arrange_res)) NULL else
-      arrange_res[c("moran_I", "moran_p", "nsim", "n_hh", "n_ll",
-                    "n_core", "n_edge", "n_outside", "clustered")],
-    widespread_shift = wide_shift,
+    arrangement      = arrange_res,
+    clusters         = cl_sum,
     conf_level       = if (calculate_ci) conf_level else NULL,
     s_index_ci       = s_index_ci,
     n_sig_ci         = n_sig_ci,
@@ -868,9 +1020,10 @@ sppt <- function(data,
     fix_base         = fix_base,
     decision_tier    = decision_tier
   )
+  if (!is.null(cl_res)) attr(result, "sppt_clusters") <- cl_res
   class(result) <- c("sppt_result", class(result))
 
-  # -- 14. Maps ---------------------------------------------------------------
+  # -- 15. Maps ---------------------------------------------------------------
   if (create_maps && valid_bootstrap) {
     maps <- tryCatch(
       build_maps_sppt(result, map_crs = map_crs),
@@ -883,19 +1036,17 @@ sppt <- function(data,
       if (export_maps) {
         files <- c(difference = "map1_difference.png",
                    pvalue     = "map2_pvalue_significance.png",
-                   tiers      = "map2b_confidence_tiers.png",
                    ci         = "map3_ci_significance.png")
         for (nm in names(maps))
           ggplot2::ggsave(file.path(export_dir, files[[nm]]), maps[[nm]],
-                          width = 8, height = if (nm == "tiers") 7 else 6,
-                          dpi = map_dpi)
+                          width = 8, height = 6, dpi = map_dpi)
         say("Maps exported to:", export_dir, "\n")
       }
       attr(result, "sppt_maps") <- maps
     }
   }
 
-  # -- 15. Export results -----------------------------------------------------
+  # -- 16. Export results -----------------------------------------------------
   if (export_results) {
     fp <- tryCatch(
       write_result(result, export_results_dir,
@@ -909,6 +1060,38 @@ sppt <- function(data,
   }
 
   result
+}
+
+# Console label for the unit test.
+method_label <- function(method, p_type, random_mode = FALSE,
+                         fix_base = FALSE, by_count = FALSE) {
+  if (method == "bootstrap")
+    return("bootstrap p-values (sppt 1.1.0)")
+  if (by_count)
+    return(paste0("conditional test of equal counts, ",
+                  if (identical(p_type, "mid")) "mid-p" else
+                    "exact p-values"))
+  pt <- if (identical(p_type, "mid")) "mid-p" else "exact p-values"
+  if (random_mode)
+    return(paste0("exact binomial test against the random allocation, ", pt))
+  if (fix_base)
+    return(paste0("exact binomial test against the base shares, ", pt))
+  paste0("permutation, ", pt)
+}
+
+# What lambda_min means for unit-level power, for the console and summary.
+power_tier <- function(lambda_min) {
+  if (lambda_min >= 17) {
+    "coarse scale (lambda_min >= 17): unit-level power is high, and single flagged units can be read individually."
+  } else if (lambda_min >= 6) {
+    "medium-high scale (6 <= lambda_min < 17): unit-level power is moderate to high; read single flagged units with their clusters."
+  } else if (lambda_min >= 1.5) {
+    "medium scale (1.5 <= lambda_min < 6): unit-level power is moderate and false positives are a larger share of flags; clusters carry more weight than single units."
+  } else if (lambda_min >= 0.5) {
+    "fine scale (0.5 <= lambda_min < 1.5): unit-level power is low; read the clusters beyond chance rather than single units."
+  } else {
+    "very fine scale (lambda_min < 0.5): unit-level power is very low; read the clusters beyond chance only, or aggregate to coarser units."
+  }
 }
 
 # -- Internal helpers ---------------------------------------------------------
@@ -1064,16 +1247,14 @@ fmt_p <- function(p) if (p < 0.0001) "< 0.0001" else sprintf("= %.4f", p)
 
 # The four cells of the two-way verdict: count above chance (sameness
 # rejected) by arrangement clustered (global Moran's I significant).
-verdict_label <- function(count_hi, arr_hi, wide_shift = FALSE) {
-  lab <- if (!count_hi && !arr_hi) "same process"
+verdict_label <- function(count_hi, arr_hi) {
+  if (!count_hi && !arr_hi) "same process"
   else if (!count_hi && arr_hi) "few differences, but concentrated"
   else if (count_hi && !arr_hi) "many differences, diffuse"
   else "differences real and localised"
-  if (count_hi && arr_hi && wide_shift) lab <- paste(lab, "plus a widespread shift")
-  lab
 }
 
-verdict_table <- function(count_hi, arr_hi, wide_shift = FALSE) {
+verdict_table <- function(count_hi, arr_hi) {
   mark <- function(a, b) if (count_hi == a && arr_hi == b) " <<<" else ""
   paste0(
     "  Two-way verdict    | arrangement random | arrangement clustered\n",
@@ -1083,83 +1264,33 @@ verdict_table <- function(count_hi, arr_hi, wide_shift = FALSE) {
     sprintf("  count above chance | many, diffuse%s%s| real, localised%s\n",
             mark(TRUE, FALSE), strrep(" ", 6 - nchar(mark(TRUE, FALSE))),
             mark(TRUE, TRUE)),
-    field_lines("This result", verdict_label(count_hi, arr_hi, wide_shift)))
+    field_lines("This result", verdict_label(count_hi, arr_hi)))
 }
 
-# Global and local Moran's I on the signed evidence surface, and the
-# confidence tier of every flagged unit.
-arrangement_test <- function(data, obs_diff, pvalue, zero_mask, sig_pv_dir,
-                             nsim_moran) {
-  n_units <- length(obs_diff)
+# Global Moran's I on the signed evidence surface.
+arrangement_test <- function(data, obs_diff, pvalue, zero_mask, nsim_moran) {
   nb_all  <- spdep::poly2nb(data, queen = TRUE)
   keep    <- !zero_mask
   nb_sub  <- subset(nb_all, keep)
   lw      <- spdep::nb2listw(nb_sub, style = "W", zero.policy = TRUE)
-  # The bounded p-value caps this at -log10(1/(B+1)); the pmax is a guard
-  # that should never bind.
+  # p is bounded below by machine precision, so a few very small p-values
+  # cannot dominate the surface
   surf <- sign(obs_diff[keep]) *
     -log10(pmax(pvalue[keep], .Machine$double.eps))
 
   gm <- spdep::moran.mc(surf, lw, nsim = nsim_moran,
                         zero.policy = TRUE, alternative = "greater")
 
-  lm_res <- spdep::localmoran(surf, lw, zero.policy = TRUE)
-  lagv   <- spdep::lag.listw(lw, surf, zero.policy = TRUE)
-  pcol   <- if ("Pr(z != E(Ii))" %in% colnames(lm_res))
-    "Pr(z != E(Ii))" else 5L
-  loc_sig <- !is.na(lm_res[, pcol]) & lm_res[, pcol] <= 0.05
-  mu_s <- mean(surf)
-  mu_l <- mean(lagv)
-
-  # Local Moran sorts units around the MEAN of the surface. When most units
-  # lean one way the mean is far from zero, and "below the mean" can include
-  # units where the test variable is still higher. Each outlined unit must
-  # therefore also have the sign its label states.
-  hh_sub <- (surf > mu_s) & (lagv > mu_l) & loc_sig & (surf > 0)
-  ll_sub <- (surf < mu_s) & (lagv < mu_l) & loc_sig & (surf < 0)
-
-  hh <- rep(FALSE, n_units); hh[which(keep)[hh_sub]] <- TRUE
-  ll <- rep(FALSE, n_units); ll[which(keep)[ll_sub]] <- TRUE
-
-  cl <- rep(NA_character_, n_units)
-  cl[hh] <- "test > base"
-  cl[ll] <- "base > test"
-
-  # Confidence tiers. Core = flagged and outlined. Edge = flagged, not core,
-  # and a queen neighbour of a core unit whose difference has the same sign.
-  # Outside = any other flagged unit.
-  flag <- !is.na(sig_pv_dir) & sig_pv_dir != 0L
-  core <- flag & (hh | ll)
-  edge <- vapply(seq_len(n_units), function(i) {
-    if (!flag[i] || core[i]) return(FALSE)
-    nbv <- nb_all[[i]]
-    nbv <- nbv[nbv > 0L]
-    any(core[nbv] & sig_pv_dir[nbv] == sig_pv_dir[i])
-  }, logical(1))
-  tier <- rep(NA_character_, n_units)
-  tier[flag] <- "outside"
-  tier[edge] <- "edge"
-  tier[core] <- "core"
-
   list(moran_I   = as.numeric(gm$statistic),
        moran_p   = gm$p.value,
        nsim      = nsim_moran,
-       n_hh      = sum(hh),
-       n_ll      = sum(ll),
-       hh        = hh,
-       ll        = ll,
-       cluster   = cl,
-       tier      = tier,
-       n_core    = sum(core),
-       n_edge    = sum(edge),
-       n_outside = sum(flag) - sum(core) - sum(edge),
        clustered = gm$p.value <= 0.05)
 }
 
 #' Summarise an SPPT result
 #'
-#' Prints the robust S index, the sameness and arrangement tests, the
-#' confidence tier counts and the settings of a [sppt()] result.
+#' Prints the robust S index, the sameness, arrangement and cluster tests
+#' and the settings of a [sppt()] result.
 #'
 #' @param object,x An object of class `sppt_result`, as returned by [sppt()].
 #' @param ... Further arguments passed to the `sf` method.
@@ -1168,7 +1299,7 @@ arrangement_test <- function(data, obs_diff, pvalue, zero_mask, sig_pv_dir,
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
 #'             count_col = c("BNER2003", "BNER2025"),
-#'             B = 199, seed = 1, verbose = FALSE, create_maps = FALSE)
+#'             seed = 1, verbose = FALSE, create_maps = FALSE)
 #' summary(res)
 #' @export
 summary.sppt_result <- function(object, ...) {
@@ -1181,8 +1312,15 @@ summary.sppt_result <- function(object, ...) {
   cat(field_lines("Units", sprintf("%d (%d eligible, %d empty in both)",
                                    s$n_units, s$n_eligible, s$n_zero)))
   cat(field_lines("lambda_min", sprintf("%.3f", s$lambda_min)))
-  cat(field_lines("Bootstrap B", if (is.null(s$B_note)) s$B else
-    sprintf("%d (%s)", s$B, s$B_note)))
+  method <- if (is.null(s$method)) "bootstrap" else s$method
+  if (!is.null(s$alpha))
+    cat(field_lines("Method", method_label(method, s$pvalue_type,
+                                           !is.null(s$random),
+                                           isTRUE(s$fix_base),
+                                           identical(s$compare, "counts"))))
+  if (!is.null(s$B) && !is.na(s$B))
+    cat(field_lines("Bootstrap B", if (is.null(s$B_note)) s$B else
+      sprintf("%d (%s)", s$B, s$B_note)))
   if (!is.null(s$correction) && s$correction != "none")
     cat(field_lines("Correction", s$correction))
   if (!is.null(s$alpha) && !is.na(s$s_index_pv))
@@ -1204,25 +1342,17 @@ summary.sppt_result <- function(object, ...) {
         "one pattern has no events in %.0f%% of units; CI overlap is",
         "liberal there, prefer the p-values"), 100 * s$ci_one_empty)))
   }
-  if (!is.null(s$arrangement)) {
+  if (!is.null(s$arrangement))
     cat(field_lines("Arrangement", sprintf(
       "Moran's I = %+.3f on signed evidence, p %s",
       s$arrangement$moran_I, fmt_p(s$arrangement$moran_p))))
-    cat(field_lines("Clusters", sprintf(
-      "%d units %s > %s; %d units %s > %s", s$arrangement$n_hh, s$test_name,
-      s$base_name, s$arrangement$n_ll, s$base_name, s$test_name)))
-    if (!is.null(s$arrangement$n_core))
-      cat(field_lines("Tiers", sprintf(
-        "%d core, %d edge, %d outside%s", s$arrangement$n_core,
-        s$arrangement$n_edge, s$arrangement$n_outside,
-        if (isTRUE(s$widespread_shift)) " (widespread shift)" else "")))
-  }
+  if (!is.null(s$clusters))
+    cat(cluster_lines(s$clusters, s$base_name, s$test_name))
   if (!is.null(s$sameness) && !is.na(s$sameness$p_value) &&
       !is.null(s$arrangement))
     cat(field_lines("Verdict", verdict_label(
-      !isTRUE(s$sameness$same), isTRUE(s$arrangement$clustered),
-      isTRUE(s$widespread_shift))))
-  cat(field_lines("Decision tier", s$decision_tier))
+      !isTRUE(s$sameness$same), isTRUE(s$arrangement$clustered))))
+  cat(field_lines("Power", s$decision_tier))
   cat(rule_line("="), "\n", sep = "")
   invisible(s)
 }

@@ -2,12 +2,15 @@
 % Please edit documentation in R/sppt.R
 \name{sppt}
 \alias{sppt}
-\title{Spatial point pattern test with bootstrap p-values}
+\title{Spatial point pattern test}
 \usage{
 sppt(
   data,
   group_col = "group",
   count_col,
+  method = c("permutation", "bootstrap"),
+  compare = c("shares", "counts"),
+  pvalue_type = c("auto", "mid", "exact"),
   B = "auto",
   seed = NULL,
   alpha = 0.05,
@@ -15,6 +18,9 @@ sppt(
   sameness_tau = 0.05,
   arrangement = TRUE,
   nsim_moran = 999L,
+  clusters = TRUE,
+  cluster_rule = c("one_gap", "contiguous"),
+  cluster_nsim = 999L,
   correction = "none",
   calculate_ci = FALSE,
   conf_level = 0.85,
@@ -47,31 +53,52 @@ to test that column against a random distribution of its events (see
 Details); a single column is tested as \code{c("random", column)}, so that
 positive differences mark units with more events than random.}
 
-\item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
-bootstrap replicates. \code{"auto"} chooses it from \code{alpha}, the number of
-eligible units and \code{correction} (see Details). An integer is used as
-given; an odd value avoids ties.}
+\item{method}{\code{"permutation"} (default) or \code{"bootstrap"}: how unit-level
+p-values are computed. \code{"bootstrap"} reproduces sppt 1.1.0 and earlier
+and is calibrated only when the two patterns are of similar size,
+within about 2:1. See Details.}
 
-\item{seed}{Integer or \code{NULL}. Random seed for reproducibility.}
+\item{compare}{\code{"shares"} (default) or \code{"counts"}: test each unit for a
+difference in its share of each pattern, or in its count. See Details.}
+
+\item{pvalue_type}{\code{"auto"} (default), \code{"mid"} or \code{"exact"}: the
+permutation p-value. \code{"auto"} uses mid-p values without a correction
+and exact p-values with one. Ignored for bootstrap p-values.}
+
+\item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
+bootstrap replicates, for bootstrap p-values and confidence intervals.
+\code{"auto"} chooses it from \code{alpha}, the number of eligible units and
+\code{correction} (see Details). An integer is used as given; an odd value
+avoids ties.}
+
+\item{seed}{Integer or \code{NULL}. Random seed for reproducibility (bootstrap
+draws, the arrangement and cluster tests).}
 
 \item{alpha}{Numeric in (0, 1). Significance level for flagging a unit.
-Default \code{0.05}. Where control of false discoveries is the priority and
-the analysis is at census tracts or an equally coarse scale
-(\code{lambda_min} above roughly 10 to 15), use \code{0.01}.}
+Default \code{0.05}, recommended as a general default.}
 
-\item{calculate_pvalues}{Logical. Compute bootstrap p-values. Default
-\code{TRUE}.}
+\item{calculate_pvalues}{Logical. Compute p-values. Default \code{TRUE}.}
 
 \item{sameness_tau}{Numeric in (0, 1). Significance level for the sameness
 test on the robust S index. Separate from \code{alpha}, which governs the
 flagging of individual units. Default \code{0.05}.}
 
-\item{arrangement}{Logical. Run the arrangement test (global and local
-Moran's I on the signed evidence surface) and assign confidence tiers.
-Requires polygon geometry. Default \code{TRUE}.}
+\item{arrangement}{Logical. Run the arrangement test (global Moran's I on
+the signed evidence surface). Requires polygon geometry. Default
+\code{TRUE}.}
 
 \item{nsim_moran}{Integer. Permutations for the global Moran's I test.
 Default \code{999}.}
+
+\item{clusters}{Logical. Run the cluster test (\code{\link[=sppt_clusters]{sppt_clusters()}}) and
+outline clusters beyond chance on the p-value map. Requires polygon
+geometry. Default \code{TRUE}.}
+
+\item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: when flagged
+units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
+
+\item{cluster_nsim}{Integer. Null draws for the cluster test. Default
+\code{999}.}
 
 \item{correction}{Character. Multiple testing correction, a method of
 \code{\link[stats:p.adjust]{stats::p.adjust()}}: \code{"none"} (default), \code{"BY"}, \code{"BH"}, \code{"bonferroni"},
@@ -92,9 +119,11 @@ errors of the other pattern instead of 1.96, so at fine scales with
 many such units overlap flags far more units than the p-values; a note
 is printed when they are at least 20\% of eligible units.}
 
-\item{fix_base}{Logical. If \code{TRUE}, the base pattern is not bootstrapped
-and its observed proportions are treated as fixed. This gives an
-asymmetric test, intended only for comparison against a known reference
+\item{fix_base}{Logical. If \code{TRUE}, the base pattern's observed shares are
+treated as known: with permutation p-values each unit's test count is
+compared with a binomial distribution at the base share, and with
+bootstrap p-values the base is not resampled. This gives an asymmetric
+test, intended only for comparison against a known reference
 distribution. Default \code{FALSE}.}
 
 \item{random_by}{How the random distribution spreads events when one
@@ -107,11 +136,11 @@ non-negative numeric column in \code{data} to use as the exposure.}
 (0-100) rather than as proportions (0-1). Default \code{TRUE}.}
 
 \item{similarity}{Logical. Compute the degree of similarity \eqn{S_D}
-(see Details and \code{\link[=sppt_similarity]{sppt_similarity()}}). Default \code{FALSE}, because it takes
-extra bootstraps.}
+(see Details and \code{\link[=sppt_similarity]{sppt_similarity()}}). Default \code{FALSE}.}
 
-\item{similarity_level}{Numeric in (0, 1). Probability that a retest of
-the redistributed patterns gives \eqn{S \ge 1 - \alpha}. Default 0.95.}
+\item{similarity_level}{Numeric in (0, 1). Bootstrap p-values only:
+probability that a retest of the redistributed patterns gives
+\eqn{S \ge 1 - \alpha}. Default 0.95.}
 
 \item{verbose}{Logical. Print the test summary to the console. Default
 \code{TRUE}.}
@@ -148,22 +177,21 @@ An \code{sf} object of class \code{sppt_result} containing the columns of
 \describe{
 \item{\code{base_prop}, \code{test_prop}}{Observed share of base and test events
 in each unit.}
-\item{\code{difference}}{\code{test_prop} minus \code{base_prop}.}
+\item{\code{difference}}{\code{test_prop} minus \code{base_prop}; with
+\code{compare = "counts"}, the test count minus the base count.}
 \item{\code{lambda_min}}{Mean events per unit for the rarer pattern (the same
 for every row).}
 \item{\code{low_power_warning}}{\code{TRUE} when \code{lambda_min < 1.5}.}
-\item{\code{pvalue}}{Bootstrap p-value; \code{NA} for units empty in both
-patterns.}
+\item{\code{pvalue}}{Unit p-value; \code{NA} for units empty in both patterns.}
 \item{\code{pvalue_adj}}{Adjusted p-value (only with a \code{correction}).}
 \item{\code{sig_pvalue}}{1 if the unit is flagged at \code{alpha} (on the adjusted
 p-value under a correction), otherwise 0.}
 \item{\code{sig_pvalue_dir}}{1 = test > base, -1 = base > test, 0 = not
 significant.}
-\item{\code{signed_evidence}}{\eqn{\mathrm{sign}(d) \times -\log_{10}(p)}.}
-\item{\code{moran_hh}, \code{moran_ll}, \code{moran_cluster}}{Local Moran clusters of
-the signed evidence surface (arrangement test only).}
-\item{\code{confidence_tier}}{\code{"core"}, \code{"edge"} or \code{"outside"} for flagged
-units, \code{NA} otherwise (arrangement test only).}
+\item{\code{signed_evidence}}{\eqn{\mathrm{sign}(d) \times -\log_{10}(p)},
+with p bounded below by machine precision.}
+\item{\code{cluster_id}}{The cluster beyond chance that a flagged unit
+belongs to (1 = largest), \code{NA} otherwise (cluster test only).}
 \item{\code{ci_lower}, \code{ci_upper}, \code{ci_lower_test}, \code{ci_upper_test}}{Marginal
 confidence bounds for base and test (CI only).}
 \item{\code{intervals_overlap}}{1 = intervals overlap (similar), 0 = they do
@@ -171,48 +199,86 @@ not (CI only).}
 \item{\code{sig_ci_dir}}{Direction of CI-based differences (CI only).}
 }
 The attribute \code{"sppt_summary"} holds the robust S index, \eqn{S_D} with
-\code{similarity = TRUE} (element \code{similarity}), the sameness and
-arrangement tests, the tier counts and the settings; \code{summary()} prints
-it. The attribute \code{"sppt_maps"} holds the maps as a named list of
-\code{ggplot} objects (\code{difference}, \code{pvalue}, \code{tiers} with the arrangement
-test, and \code{ci} with CI); use \code{\link[=sppt_map]{sppt_map()}} or \code{plot()} to redraw them with
-a different layout.
+\code{similarity = TRUE} (element \code{similarity}), the sameness, arrangement
+and cluster tests and the settings; \code{summary()} prints it. The full
+cluster test is in attribute \code{"sppt_clusters"}. The attribute
+\code{"sppt_maps"} holds the maps as a named list of \code{ggplot} objects
+(\code{difference}, \code{pvalue}, and \code{ci} with CI); use \code{\link[=sppt_map]{sppt_map()}} or \code{plot()}
+to redraw them with a different layout.
 }
 \description{
 Compares two spatial point patterns, a base and a test, across a set of
-areal units. Each unit is tested with a bounded Monte Carlo bootstrap
-p-value and, optionally, with marginal confidence interval overlap
-(Andresen 2009). Both are derived from a single shared set of \code{B}
-bootstrap replicates.
+areal units. Each unit is tested for a difference in its share of the two
+patterns. By default the test uses permutation p-values (SPPT-p): under
+the null hypothesis that both patterns come from one spatial process the
+pattern labels of the pooled events are exchangeable, and each unit's
+p-value follows exactly from that permutation distribution. The bootstrap
+p-values of earlier versions (SPPT-b) remain available with
+\code{method = "bootstrap"}, and marginal confidence interval overlap
+(Andresen 2009) as an option.
 
 Global similarity is summarised by the robust S index, the proportion of
 eligible units (those not empty in both patterns) that are not flagged as
-different. It is accompanied by two further tests:
+different. It is accompanied by:
 \itemize{
 \item a \strong{sameness test} (\code{\link[=sppt_sameness]{sppt_sameness()}}), which asks whether the two
 patterns are more different than two realisations of a single process;
 \item an \strong{arrangement test}, global Moran's I on the signed evidence surface
 \eqn{\mathrm{sign}(d) \times -\log_{10}(p)}, which asks whether the
-differences, however many there are, are spatially organised. Local
-Moran clusters are outlined on the p-value map, and each flagged unit is
-given a confidence tier from its position relative to those clusters.
+differences, however many there are, are spatially organised;
+\item a \strong{cluster test} (\code{\link[=sppt_clusters]{sppt_clusters()}}), which asks whether clusters of
+flagged units are larger than false positives alone produce on the same
+map. Clusters beyond chance are outlined on the p-value map;
+\item optionally, the \strong{degree of similarity} \eqn{S_D}
+(\code{\link[=sppt_similarity]{sppt_similarity()}}).
 }
 }
 \details{
-\strong{P-values.} For each unit the observed difference in proportions
-(test minus base) is compared with the centred bootstrap distribution of
-that difference. The p-value is the bounded Monte Carlo form
-\deqn{p = \frac{1 + r}{B + 1},}{p = (1 + r) / (B + 1),}
-where \eqn{r} counts centred bootstrap differences at least as large in
-absolute value as the observed difference. The smallest attainable
-p-value is therefore \eqn{1/(B + 1)}. Units with no events in either
-pattern are excluded from inference and receive \code{NA}.
+\strong{Permutation p-values} (\code{method = "permutation"}, the default). Given
+the two totals and a unit's pooled count, the number of test events in
+the unit is hypergeometric when the labels are exchangeable. Outcomes are
+ordered by their distance from the expected count, which is the order of
+the difference in shares, and the two-sided p-value is computed exactly,
+with no resampling, so it is the same on every run. The test conditions on
+each unit's pooled count, so it remains valid when the two patterns differ
+greatly in size, and a unit with very few events cannot be flagged: two
+events cannot establish a difference. Because the counts are discrete,
+exact p-values keep each unit's false positive rate below \code{alpha}, often
+well below it in sparse units. The mid-p value (Lancaster 1961) counts
+outcomes exactly as extreme as the one observed at half their probability
+and brings the rate close to \code{alpha}, but it is not guaranteed to stay
+below it. With \code{pvalue_type = "auto"} (default) mid-p values are used
+without a multiple testing correction and exact p-values with one, which
+needs valid p-values to control its error rate. The unit-level test has
+the same conditional distribution as Fisher's exact test on the unit
+against the rest of the study area; it differs in how the two tails are
+combined. Units with no events in either pattern are excluded and receive
+\code{NA}.
 
-The bootstrap resamples events at their observed locations and
-re-aggregates them to the areal units; drawing counts from the
-multinomial distribution of observed shares is the closed-form equivalent.
-Locations are never permuted, so the null is sampling variability around
-the observed intensity surface, not spatial randomness.
+\strong{Bootstrap p-values} (\code{method = "bootstrap"}). Each pattern is resampled
+from its own observed shares (\code{B} multinomial draws), and the observed
+difference in shares is compared with the centred bootstrap differences,
+\eqn{p = (1 + r)/(B + 1)}, where \eqn{r} counts centred differences at
+least as large in absolute value. The smallest attainable p-value is
+\eqn{1/(B + 1)}. This reproduces sppt 1.1.0 and earlier (Andresen 2026).
+It is calibrated only when the two patterns are of similar size, within
+about 2:1: a pattern with few events has an observed share of zero in
+many units, its bootstrap share there is always zero, and the reference
+distribution then understates the variation, so units are flagged too
+often.
+
+\strong{Counts.} With \code{compare = "counts"} each unit is tested for a change in
+its count rather than its share. Given the unit's events in the two
+patterns, the test count is binomial with probability 1/2 when the two
+expected counts are equal, and the p-value is computed exactly, ordered
+by distance from half the unit's total. A citywide fall or rise in
+events therefore flags many units, which is the point: the share test
+asks whether each unit kept its share of the events, the count test
+whether it kept its number of events. \code{difference} is then the test
+count minus the base count. The sameness, arrangement and cluster tests
+work as for shares. \eqn{S_D} is not defined for counts, because the
+totals are not held fixed, and counts need permutation p-values; random
+comparisons, \code{fix_base} and confidence intervals do not apply.
 
 \strong{Testing against a random distribution.} With \code{count_col = "BNER2021"}
 or \code{c("random", "BNER2021")}, the column is compared with a random
@@ -221,107 +287,109 @@ allocation of its own total to the units. By default
 in proportion to the unit's exposure: its area for polygons, its length
 for lines such as street segments. \code{random_by = "units"} gives every unit
 equal probability, and the name of a numeric column (population, say)
-uses that column as the exposure. The random distribution is
-known exactly, so the test is a Monte Carlo test against it: \code{B} random
-allocations give each unit's envelope of shares, and the p-value is the
-share of allocations that depart from the expected share by at least as
-much as the observed pattern does, \eqn{p = (1 + r)/(B + 1)}. Every unit
-with any exposure is eligible, including units with no events, which are
-informative here. Everything else is reported as usual: the S index and
-its sameness test (now: no more different than a random allocation),
-\eqn{S_D} with \code{similarity = TRUE} (only the observed pattern is moved),
-the arrangement test, tiers and maps.
-The expected counts of the random pattern are added as column \code{random}.
-Confidence intervals and \code{fix_base} do not apply.
+uses that column as the exposure; a column holding a known reference
+distribution can be given the same way. The random distribution is known
+exactly, so each unit's count is binomial under the null and its p-value
+is computed exactly in the same way, by distance from the expected count
+(with \code{method = "bootstrap"}, from \code{B} random allocations,
+\eqn{p = (1 + r)/(B + 1)}). Every unit with any exposure is eligible,
+including units with no events, which are informative here. Everything
+else is reported as usual: the S index and its sameness test (now: no
+more different than a random allocation), \eqn{S_D} with
+\code{similarity = TRUE} (only the observed pattern is moved), the arrangement
+and cluster tests and the maps. The expected counts of the random pattern
+are added as column \code{random}. Confidence intervals and \code{fix_base} do not
+apply.
 
 \strong{Sameness and degree of similarity.} The S index tests sameness: two
-realisations of one process give \eqn{S \approx 1 - \alpha}, and the
-sameness test asks whether S is lower than that. It does not measure how
-similar two patterns are. With \code{similarity = TRUE}, \code{sppt()} also reports
-the degree of similarity \eqn{S_D}: one minus the smallest share of
-events that would have to be redistributed within one pattern for a
-retest of the two patterns to give \eqn{S \ge 1 - \alpha} with
-probability \code{similarity_level}. It is computed moving each pattern in
-turn, and \eqn{S_D} uses the smaller share; the report gives the share
-and number of events for both. It takes extra bootstraps (seconds for a
-hundred units, minutes for a thousand), so it is off by default, and it
-can also be computed afterwards with \code{\link[=sppt_similarity]{sppt_similarity()}}, which describes
-the method. It uses the uncorrected flags, \eqn{p \le \alpha}.
+realisations of one process flag few units, and the sameness test asks
+whether S is lower than that. Under permutation p-values the probability
+that each unit is flagged by chance is known exactly, and the number of
+units flagged by chance follows a Poisson-binomial distribution, so the
+test allows for units that cannot reach \code{alpha} (see \code{\link[=sppt_sameness]{sppt_sameness()}}).
+S does not measure how similar two patterns are. With \code{similarity = TRUE},
+\code{sppt()} also reports the degree of similarity \eqn{S_D}: one minus the
+smallest share of events that would have to be redistributed within one
+pattern for the test to give \eqn{S \ge 1 - \alpha}. It is computed
+moving each pattern in turn, and \eqn{S_D} uses the smaller share; the
+report gives the share and number of events for both. Under permutation
+p-values it is computed directly; under bootstrap p-values it takes extra
+bootstraps and uses \code{similarity_level}. It is off by default, and can also
+be computed afterwards with \code{\link[=sppt_similarity]{sppt_similarity()}}, which describes the
+method. It always uses the uncorrected flags.
+
+\strong{Clusters.} With \code{clusters = TRUE} (default) the flagged units are
+grouped into clusters, within each direction of difference, and compared
+with the clusters that a share \code{alpha} of eligible units flagged at random
+produces on the same map (\code{\link[=sppt_clusters]{sppt_clusters()}}). Units in clusters beyond
+chance are marked in column \code{cluster_id} and outlined on the p-value map.
+At fine scales, where unit-level power is low and many flags are false
+positives, these clusters are the result to read: chance rarely produces
+large clusters of false positives. The cluster test needs polygon
+geometry.
 
 \strong{Multiple testing.} No correction is applied by default. Simulation
-evidence shows that corrections remove much of the power at fine spatial
-scales, and that at coarse scales a stricter \code{alpha} achieves much the same
-as a correction; the sameness and arrangement tests and \code{\link[=sppt_clusters]{sppt_clusters()}}
-address the global question instead. Where a list of units with
-controlled error is wanted, \code{correction} applies a method of
-\code{\link[stats:p.adjust]{stats::p.adjust()}}. \code{"BY"} (Benjamini and Yekutieli) controls the false
-discovery rate under any dependence between units, which the fixed totals
-of the two patterns create, so it is the safe choice; \code{"BH"} assumes
-independent or positively dependent tests. With a correction, \code{pvalue}
-holds the raw p-values, \code{pvalue_adj} the adjusted ones, units are flagged
-on the adjusted values, the S index counts those flags, and the sameness
-test is not reported, because the number of units flagged by chance is no
-longer binomial with rate \code{alpha}. The arrangement test and the tiers use
-the raw p-values for the evidence surface and the corrected flags for the
-tiers.
+evidence shows that corrections applied to exact p-values control the
+false discovery rate, but at fine spatial scales they remove most of the
+power; the sameness, arrangement and cluster tests address the global
+question instead. Where a list of units with controlled error is wanted,
+\code{correction} applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}. \code{"BY"} (Benjamini
+and Yekutieli) controls the false discovery rate under any dependence
+between units, which the fixed totals of the two patterns create, so it
+is the safe choice; \code{"BH"} assumes independent or positively dependent
+tests. With a correction, \code{pvalue} holds the raw p-values, \code{pvalue_adj} the
+adjusted ones, units are flagged on the adjusted values, the S index
+counts those flags, and the sameness test is not reported, because the
+number of units flagged by chance no longer follows from the unit tests
+alone. The arrangement test uses the raw p-values; the cluster test uses
+the corrected flags and is then conservative.
 
-\strong{Number of replicates.} With \code{B = "auto"} (default) the number of
+\strong{Number of replicates.} \code{B} matters only for bootstrap p-values and for
+the confidence intervals. With \code{B = "auto"} (default) the number of
 replicates is the largest of three requirements, rounded up to a number
 ending in 999: a minimum of 4999; a Monte Carlo standard error of a
 p-value at \code{alpha} no more than 10\% of \code{alpha}, which needs
-\eqn{B \ge 100(1 - \alpha)/\alpha}; and, under a correction, a smallest
-attainable p-value, \eqn{1/(B + 1)}, small enough for the most significant
-unit to survive it, \eqn{B + 1 \ge n/\alpha} for most methods and
-\eqn{B + 1 \ge n H_n/\alpha} for BY, where \eqn{n} is the number of
-eligible units and \eqn{H_n = 1 + 1/2 + \cdots + 1/n}. So \code{B = "auto"}
-gives 4999 at \code{alpha = 0.05} without a correction, 9999 at \code{alpha = 0.01},
-and 129,999 for BY at \code{alpha = 0.05} across 824 units. Large numbers of
-replicates are computed in blocks, so memory does not grow with \code{B}; the
-result is the same as the single-matrix calculation. The confidence
-interval option needs the full matrices, so with \code{calculate_ci = TRUE}
-memory grows with \eqn{n \times B}.
+\eqn{B \ge 100(1 - \alpha)/\alpha}; and, for bootstrap p-values under a
+correction, a smallest attainable p-value, \eqn{1/(B + 1)}, small enough
+for the most significant unit to survive it, \eqn{B + 1 \ge n/\alpha} for
+most methods and \eqn{B + 1 \ge n H_n/\alpha} for BY, where \eqn{n} is the
+number of eligible units and \eqn{H_n = 1 + 1/2 + \cdots + 1/n}. So
+\code{B = "auto"} gives 4999 at \code{alpha = 0.05} without a correction, 9999 at
+\code{alpha = 0.01}, and 129,999 for BY at \code{alpha = 0.05} across 824 units.
+Large numbers of replicates are computed in blocks, so memory does not
+grow with \code{B}. The confidence interval option needs the full matrices,
+so with \code{calculate_ci = TRUE} memory grows with \eqn{n \times B}.
 
 \strong{Power.} \code{lambda_min}, the mean number of events per unit in the rarer
-pattern, governs power. Below 1.5 a low-power warning is issued and below
-0.5 a critical warning; at those resolutions, read core and edge units
-rather than isolated flags, test the clusters with \code{\link[=sppt_clusters]{sppt_clusters()}}, or
-aggregate to coarser units.
-
-\strong{Confidence tiers.} With \code{arrangement = TRUE}, each flagged unit is
-placed in one tier:
-\itemize{
-\item \code{"core"}: inside a local Moran outline of the same direction;
-\item \code{"edge"}: not core, but sharing a border (queen contiguity) with a core
-unit whose difference has the same sign;
-\item \code{"outside"}: any other flagged unit.
-}
-
-Every tier is significant at \code{alpha}; the tiers add spatial context and
-rank confidence, they do not certify a difference as real. In simulation
-(21 crime type pairs, 7 spatial scales, 200 iterations, \code{alpha = 0.05},
-medians across pairs) the share of flagged units that were true
-differences was 0.34 to 0.88 among all flagged units, 0.85 to 0.98 among
-core units and 0.81 to 0.97 among core plus edge units. Edge units are
-least informative when one direction dominates, because a widespread
-shift places flagged units next to clusters by chance; the console notes
-this case.
-
-Local Moran classifies units around the mean of the signed surface, so a
-unit is outlined as "test > base" only if its own difference is positive,
-and as "base > test" only if it is negative.
+pattern, governs power. Unit-level power falls as \code{lambda_min} falls,
+because a fixed number of events is divided among more units. Below 1.5
+a low-power warning is issued and below 0.5 a stronger one; at those
+resolutions, read the clusters beyond chance rather than single flagged
+units, or aggregate to coarser units.
 
 \strong{Relation to published descriptions.} The original test (Andresen 2009)
-compared confidence intervals only; p-values, the sameness and
-arrangement tests and the tiers are later additions. The p-value here is
-the bounded form \eqn{(1 + r)/(B + 1)} rather than \eqn{r/B}.
+compared confidence intervals only; p-values, the sameness, arrangement
+and cluster tests and \eqn{S_D} are later additions. The bootstrap p-value
+here is the bounded form \eqn{(1 + r)/(B + 1)} rather than \eqn{r/B}.
 }
 \examples{
 res <- sppt(vancouver_ct, group_col = "id",
             count_col = c("BNER2003", "BNER2025"),
-            B = 199, seed = 42, create_maps = FALSE)
+            seed = 42, create_maps = FALSE)
 summary(res)
 table(res$sig_pvalue_dir)
-table(res$confidence_tier, useNA = "ifany")
+table(res$cluster_id, useNA = "ifany")
+
+# Counts rather than shares
+res_c <- sppt(vancouver_ct, group_col = "id",
+              count_col = c("BNER2003", "BNER2025"), compare = "counts",
+              seed = 42, verbose = FALSE, create_maps = FALSE)
+
+# The bootstrap version of sppt 1.1.0
+res_b <- sppt(vancouver_ct, group_col = "id",
+              count_col = c("BNER2003", "BNER2025"),
+              method = "bootstrap", B = 199, seed = 42,
+              verbose = FALSE, create_maps = FALSE)
 
 }
 \references{
@@ -337,6 +405,9 @@ Andresen, M.A. (2026). Testing longitudinal change in spatial
 distributions and patterns: An extension of the spatial point pattern
 test. \emph{Annals of the American Association of Geographers}, in press.
 \doi{10.1080/24694452.2026.2733304}
+
+Lancaster, H.O. (1961). Significance tests in discrete distributions.
+\emph{Journal of the American Statistical Association}, 56(294), 223-234.
 }
 \seealso{
 \code{\link[=sppt_longitudinal]{sppt_longitudinal()}}, \code{\link[=sppt_sameness]{sppt_sameness()}}, \code{\link[=sppt_similarity]{sppt_similarity()}},

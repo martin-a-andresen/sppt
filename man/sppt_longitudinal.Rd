@@ -8,12 +8,17 @@ sppt_longitudinal(
   data,
   group_col = "group",
   count_col,
+  method = c("permutation", "bootstrap"),
+  pvalue_type = c("auto", "mid", "exact"),
   B = "auto",
   seed = NULL,
   alpha = 0.05,
   sameness_tau = 0.05,
   similarity = FALSE,
   similarity_level = 0.95,
+  clusters = TRUE,
+  cluster_rule = c("one_gap", "contiguous"),
+  cluster_nsim = 999L,
   calculate_pvalues = TRUE,
   conf_level = 0.85,
   fix_base = FALSE,
@@ -52,17 +57,25 @@ period, in time order (for example \code{paste0("BNER", 2003:2025)}). The
 first is the base period. Column names should end in the period number,
 which is used to label the time axis.}
 
-\item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
-bootstrap replicates for each period. \code{"auto"} chooses it from \code{alpha}
-as in \code{\link[=sppt]{sppt()}}: 4999 at \code{alpha = 0.05}, 9999 at \code{alpha = 0.01}. Memory
-grows with the number of periods times units times \code{B}.}
+\item{method}{\code{"permutation"} (default) or \code{"bootstrap"}: how the
+period p-values are computed (see Description). \code{"bootstrap"}
+reproduces sppt 1.1.0 and Andresen (2026).}
 
-\item{seed}{Integer or \code{NULL}. Random seed for reproducibility.}
+\item{pvalue_type}{\code{"auto"} (default, mid-p), \code{"mid"} or \code{"exact"}: the
+permutation p-value. Ignored for bootstrap p-values.}
+
+\item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
+bootstrap replicates for each period, for the envelopes and, with
+\code{method = "bootstrap"}, the p-values. \code{"auto"} chooses it from \code{alpha}
+as in \code{\link[=sppt]{sppt()}}: 4999 at \code{alpha = 0.05}, 9999 at \code{alpha = 0.01}. With
+bootstrap p-values memory grows with the number of periods times units
+times \code{B}.}
+
+\item{seed}{Integer or \code{NULL}. Random seed for reproducibility (bootstrap
+draws, the arrangement and cluster tests).}
 
 \item{alpha}{Numeric in (0, 1). Significance level for flagging a unit.
-Default \code{0.05}. Where control of false discoveries is the priority and
-the analysis is at census tracts or an equally coarse scale
-(\code{lambda_min} above roughly 10 to 15), use \code{0.01}.}
+Default \code{0.05}, recommended as a general default.}
 
 \item{sameness_tau}{Numeric in (0, 1). Significance level of the sameness
 test for the first against the last period. Default \code{0.05}.}
@@ -71,11 +84,21 @@ test for the first against the last period. Default \code{0.05}.}
 the first against the last period (see \code{\link[=sppt_similarity]{sppt_similarity()}}). Default
 \code{FALSE}, because it takes extra bootstraps.}
 
-\item{similarity_level}{Numeric in (0, 1). Probability that a retest of
-the redistributed patterns gives \eqn{S \ge 1 - \alpha}. Default 0.95.}
+\item{similarity_level}{Numeric in (0, 1). Bootstrap p-values only:
+probability that a retest of the redistributed patterns gives
+\eqn{S \ge 1 - \alpha}. Default 0.95.}
 
-\item{calculate_pvalues}{Logical. Compute bootstrap p-values. Default
-\code{TRUE}.}
+\item{clusters}{Logical. Run the cluster test for the first against the
+last period and outline clusters beyond chance on the \code{"p_first_last"}
+map. Requires polygon geometry. Default \code{TRUE}.}
+
+\item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: when flagged
+units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
+
+\item{cluster_nsim}{Integer. Null draws for the cluster test. Default
+\code{999}.}
+
+\item{calculate_pvalues}{Logical. Compute p-values. Default \code{TRUE}.}
 
 \item{conf_level}{Numeric in (0, 1). Confidence level of the bootstrap
 envelopes. Default \code{0.85}: two marginal 85\% intervals fail to overlap
@@ -83,10 +106,13 @@ when the difference exceeds about 2.04 standard errors, which
 corresponds to a two-sample test at about \code{alpha = 0.05} (Andresen
 2026).}
 
-\item{fix_base}{Logical. If \code{TRUE}, the base period is not bootstrapped and
-its observed shares are treated as fixed (the approach of earlier
-longitudinal applications). Not recommended for standard use. Default
-\code{FALSE}.}
+\item{fix_base}{Logical. If \code{TRUE}, the base period's observed shares are
+treated as known (the approach of earlier longitudinal applications):
+its envelope collapses to the observed values, bootstrap p-values do
+not resample it, and permutation p-values compare each period's count
+with a binomial distribution at the base share (with
+\code{use_percentages = TRUE}; counts are compared as usual). Not
+recommended for standard use. Default \code{FALSE}.}
 
 \item{use_percentages}{Logical. Express proportions as percentages
 (0-100) rather than as proportions (0-1). Default \code{TRUE}.}
@@ -185,11 +211,15 @@ fit and the sign of a significant quadratic term (quadratic only).}
 \code{Quad_p_bt}, \code{Quad_p_bt2}, \code{Quad_p_Sig}.}
 \item{\code{jenks_level}, \code{jenks_min}, \code{jenks_max}, \code{baseline_interval}}{Jenks
 class of the base-period count, its bounds and label.}
+\item{\code{fl_dir}, \code{fl_cluster}}{First against last period: 1 / -1 for a
+unit flagged with a higher / lower share in the last period, 0 not
+flagged, \code{NA} empty in both; and the cluster beyond chance the unit
+belongs to (cluster test only).}
 }
 The comparison of the first and last periods is stored as
-\code{attr(x, "first_last")}: the robust S index, its sameness test and, with
-\code{similarity = TRUE}, the degree of similarity \eqn{S_D} (see \code{\link[=sppt]{sppt()}}
-and \code{\link[=sppt_similarity]{sppt_similarity()}}).
+\code{attr(x, "first_last")}: the robust S index, its sameness test, the
+cluster test and, with \code{similarity = TRUE}, the degree of similarity
+\eqn{S_D} (see \code{\link[=sppt]{sppt()}} and \code{\link[=sppt_similarity]{sppt_similarity()}}).
 The S indices, Jenks breaks, trend tables and p-value matrix are stored as
 attributes (for example \code{attr(x, "s_index_overlap")},
 \code{attr(x, "interval_table_linear")}, \code{attr(x, "pvalue_matrix")}). With
@@ -198,11 +228,12 @@ objects in \code{attr(x, "sppt_maps")}; use \code{\link[=sppt_map]{sppt_map()}} 
 them with a different layout. \code{summary()} prints the S indices and trend
 counts.
 
-\strong{Relation to the published description.} Andresen (2026) gives the
-p-value as \eqn{r/B}; this implementation uses the bounded form
-\eqn{(1 + r)/(B + 1)}, as in \code{\link[=sppt]{sppt()}}, so no p-value is exactly zero. The
-bundled \code{vancouver_da} data have 1,016 dissemination areas, so results
-differ slightly from the 1,019 units analysed there.
+\strong{Relation to the published description.} Andresen (2026) uses
+bootstrap p-values, given as \eqn{r/B}; \code{method = "bootstrap"} uses the
+bounded form \eqn{(1 + r)/(B + 1)}, as in \code{\link[=sppt]{sppt()}}, so no p-value is
+exactly zero. The bundled \code{vancouver_da} data have 1,016 dissemination
+areas, so results differ slightly from the 1,019 units analysed there.
+The envelope results do not depend on \code{method}.
 }
 \description{
 Extends the spatial point pattern test to a time series of three or more
@@ -217,19 +248,30 @@ periods; the largest set of mutually overlapping periods gives a
 partial-stability measure. Trends are fitted only for units that are not
 stable.
 \item \strong{P-value results} (\code{calculate_pvalues = TRUE}). Each period is tested
-against the base with the bounded Monte Carlo bootstrap p-value
-\eqn{p = (1 + r)/(B + 1)} used by \code{\link[=sppt]{sppt()}}. A unit is stable when no
-period is significant at \code{alpha}; trends are fitted only for units with
-at least one significant period.
+against the base, unit by unit, with the p-values of \code{\link[=sppt]{sppt()}}: by
+default permutation p-values (mid-p), computed exactly from each unit's
+permutation distribution, or, with \code{method = "bootstrap"}, the bounded
+Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
+and Andresen (2026). Totals often change a lot over a series, and the
+permutation test stays valid when they do, while the bootstrap is
+calibrated only when the two periods are of similar size. With
+\code{use_percentages = FALSE} the permutation test compares counts rather
+than shares: given a unit's events in the two periods, the later count
+is binomial with probability 1/2 under equal expected counts. A unit is
+stable when no period is significant at \code{alpha}; trends are fitted only
+for units with at least one significant period. Units with no events in
+either period of a comparison get \code{NA}.
 }
 
 \strong{First against last period.} With p-values, the first and last
-periods are also compared as two patterns, as \code{\link[=sppt]{sppt()}} would: the robust
-S index over units not empty in both, its sameness test at
-\code{sameness_tau}, and, with \code{similarity = TRUE}, the degree of similarity
-\eqn{S_D} (see \code{\link[=sppt_similarity]{sppt_similarity()}}).
-This summarises how far the pattern moved over the whole series; the
-trends describe how it got there. The sameness test is not reported with
+periods are also compared as two patterns, as \code{\link[=sppt]{sppt()}} would, on shares:
+the robust S index over units not empty in both, its sameness test at
+\code{sameness_tau}, with \code{similarity = TRUE} the degree of similarity
+\eqn{S_D} (see \code{\link[=sppt_similarity]{sppt_similarity()}}), and, with \code{clusters = TRUE}, the
+cluster test (\code{\link[=sppt_clusters]{sppt_clusters()}}), whose clusters beyond chance are
+outlined on the \code{"p_first_last"} map. This summarises how far the pattern
+moved over the whole series; the trends describe how it got there. With
+bootstrap p-values the sameness test is not reported with
 \code{fix_base = TRUE}.
 
 Trends are ordinary least squares fits of each unit's share (or count)

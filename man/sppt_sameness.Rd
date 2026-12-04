@@ -11,7 +11,8 @@ sppt_sameness(
   n_eligible,
   alpha = 0.05,
   tau = 0.05,
-  exact = NULL
+  exact = NULL,
+  flag_rates = NULL
 )
 
 \method{print}{sppt_sameness}(x, ...)
@@ -20,8 +21,8 @@ sppt_sameness(
 \item{s_index}{Numeric. Observed robust S index.}
 
 \item{n_sig}{Integer. Number of units flagged as dissimilar. Used for the
-exact binomial tail; may be \code{NA}, in which case the normal approximation
-is used.}
+exact tail; may be \code{NA}, in which case the normal approximation is used
+(without \code{flag_rates}) or it is recovered from \code{s_index} (with them).}
 
 \item{n_eligible}{Integer. Number of units in the S index denominator, that
 is, the total less units empty in both patterns.}
@@ -34,10 +35,14 @@ itself. This is a separate choice from \code{alpha}: \code{alpha} governs when a
 individual unit is flagged, \code{tau} governs how much of the lower tail of
 the null distribution of S is treated as ordinary. Default \code{0.05}.}
 
-\item{exact}{Logical or \code{NULL}. Use the exact binomial tail rather than the
-normal approximation. \code{NULL} (default) selects the exact test when
-\code{n_eligible < 200}, where the two diverge materially and the normal
-approximation is anti-conservative.}
+\item{exact}{Logical or \code{NULL}. Without \code{flag_rates}: use the exact
+binomial tail rather than the normal approximation. \code{NULL} (default)
+selects the exact test when \code{n_eligible < 200}, where the two diverge
+materially and the normal approximation is anti-conservative.}
+
+\item{flag_rates}{Numeric vector or \code{NULL}. The probability under sameness
+that each eligible unit is flagged, one value per eligible unit. When
+given, the Poisson-binomial test is used. Default \code{NULL}.}
 
 \item{x}{A result of \code{sppt_sameness()}.}
 
@@ -45,32 +50,42 @@ approximation is anti-conservative.}
 }
 \value{
 A list of class \code{sppt_sameness} with elements \code{s_index},
-\code{n_eligible}, \code{alpha}, \code{tau}, \code{s_expected}, \code{se}, \code{threshold}, \code{z},
-\code{p_value}, \code{method}, \code{same} (\code{TRUE} when the two patterns are no more
-different than two realisations of one process) and \code{n_sig}.
+\code{n_eligible}, \code{alpha}, \code{tau}, \code{s_expected}, \code{se}, \code{threshold} (the
+smallest S that counts as the same), \code{z}, \code{p_value}, \code{method}, \code{same}
+(\code{TRUE} when the two patterns are no more different than two
+realisations of one process) and \code{n_sig}.
 }
 \description{
 Tests whether two spatial patterns are more different than two realisations
-of a single process would be. The null distribution of the S index follows
-from the calibration of the test itself: with units flagged at \code{alpha}, a
-proportion \code{alpha} of eligible units flag by chance under identity, so the
-number flagged is \eqn{\mathrm{Binomial}(n, \alpha)} and S is centred at
-\eqn{1 - \alpha} with standard error \eqn{\sqrt{\alpha(1 - \alpha)/n}},
-where \eqn{n} is the number of eligible units.
+of a single process would be: whether S is lower than sameness would
+produce.
 
-Verified against 10,120 simulated combinations (8 crime types, 23 years,
-55 spatial scales; 5,000 iterations each). The mean error of the
-closed-form threshold is +0.0099 at \code{alpha = 0.05} across the full grid,
-and +0.0006 where at least 95 percent of units are eligible. Where many
-units are empty in both patterns the test is mildly conservative, because
-discreteness in sparse units lowers the realised flagging rate below
-nominal.
+\strong{Permutation p-values} (the default in \code{\link[=sppt]{sppt()}}). Under sameness the
+probability that unit \eqn{i} is flagged, \eqn{a_i}, is known exactly from
+its permutation distribution, and it is often below \code{alpha} in units with
+few events. Treating units as independent, the number of flagged units
+follows a Poisson-binomial distribution with probabilities
+\eqn{a_1, \ldots, a_n}, and the p-value is the probability that this
+number is at least the observed number of flagged units. Because the
+\eqn{a_i} are exact, the test does not assume that every unit attains
+\code{alpha}. In null simulations (21 crime type pairs, 55 spatial layers,
+annual counts) its rejection rate at \code{tau = 0.05} did not exceed 0.041.
+\code{\link[=sppt]{sppt()}} passes the \eqn{a_i} as \code{flag_rates}.
 
-\code{\link[=sppt]{sppt()}} calls this function automatically; it is exported so that the
-test can be applied to S indices computed elsewhere.
+\strong{Without flagging rates} (bootstrap p-values, or an S index computed
+elsewhere). A proportion \code{alpha} of eligible units is taken to flag by
+chance, so the number flagged is \eqn{\mathrm{Binomial}(n, \alpha)} and S
+is centred at \eqn{1 - \alpha} with standard error
+\eqn{\sqrt{\alpha(1 - \alpha)/n}}, where \eqn{n} is the number of eligible
+units. This is the test of sppt 1.1.0. Where many units have few events it
+is conservative, because discreteness lowers the realised flagging rate
+below \code{alpha}.
 }
 \examples{
 sppt_sameness(s_index = 0.90, n_sig = 20, n_eligible = 200, alpha = 0.05)
+# Units with few events flag less often than alpha by chance
+sppt_sameness(s_index = 0.90, n_sig = 20, n_eligible = 200, alpha = 0.05,
+              flag_rates = rep(c(0.05, 0.02), each = 100))
 
 }
 \seealso{
