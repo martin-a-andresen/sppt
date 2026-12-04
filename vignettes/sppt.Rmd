@@ -50,7 +50,7 @@ The console report gives:
   share of events did not change significantly;
 * the **sameness test**, which asks whether that S index is lower than two
   realisations of one process would give;
-* with `similarity = TRUE`, **S_D**, the degree of similarity: one minus the
+* **S_D**, the degree of similarity: one minus the
   smallest share of events that would have to move for the test to find the
   patterns the same, with the number of events for each pattern;
 * the **arrangement test**, Moran's I on the signed evidence surface, which
@@ -105,8 +105,10 @@ p-value above `alpha`, up to `floor(alpha * n)` units may stay flagged (the
 ones that would need the most events), and the pattern's total is kept. The
 two directions differ because the totals differ; S_D uses the smaller.
 
-It is off by default. Run `sppt()` with `similarity = TRUE`, or compute it
-afterwards:
+It is reported by default under permutation p-values, where it is computed
+directly and takes well under a second. With `method = "bootstrap"` it takes
+extra bootstraps and is off unless `similarity = TRUE`. It can also be
+computed afterwards:
 
 ```{r similarity}
 sppt_similarity(res)
@@ -134,7 +136,7 @@ table(res_r$sig_pvalue_dir, useNA = "ifany")
 Each tract's count is binomial under the random allocation, and its p-value
 is computed exactly in the same way. Positive differences mark tracts with
 more residential burglary than a random allocation in proportion to area
-would give. With `similarity = TRUE`, S_D
+would give. S_D
 gives the share of burglaries that would have to move for the pattern to be
 indistinguishable from that random allocation.
 
@@ -276,7 +278,7 @@ res <- sppt(
   fix_base           = FALSE,   # TRUE = treat the base shares as known
   random_by          = "exposure", # random allocation: area or length
   use_percentages    = TRUE,    # percentages (0-100) rather than proportions
-  similarity         = FALSE,   # S_D
+  similarity         = NULL,    # S_D; on for permutation, off for bootstrap
   similarity_level   = 0.95,    # S_D, bootstrap p-values only
   verbose            = TRUE,    # print the console report
   create_maps        = TRUE,    # build, print and store the maps

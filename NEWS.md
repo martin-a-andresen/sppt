@@ -18,6 +18,11 @@
 * Against a random distribution (or with `fix_base = TRUE`), each unit's
   count is tested exactly against its binomial distribution, in the same
   way.
+* S_D is reported by default under permutation p-values in `sppt()` and
+  for the first against the last period in `sppt_longitudinal()`
+  (`similarity = NULL`): it is computed directly and quickly. It stays off
+  by default with `method = "bootstrap"`, where it takes extra bootstraps,
+  and is not computed with `compare = "counts"`.
 * The bootstrap p-values of version 1.1.0 remain available with
   `method = "bootstrap"`, which reproduces earlier results. They are
   calibrated only when the two patterns are of similar size, within about

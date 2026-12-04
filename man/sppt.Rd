@@ -27,7 +27,7 @@ sppt(
   fix_base = FALSE,
   random_by = "exposure",
   use_percentages = TRUE,
-  similarity = FALSE,
+  similarity = NULL,
   similarity_level = 0.95,
   verbose = TRUE,
   create_maps = TRUE,
@@ -136,7 +136,9 @@ non-negative numeric column in \code{data} to use as the exposure.}
 (0-100) rather than as proportions (0-1). Default \code{TRUE}.}
 
 \item{similarity}{Logical. Compute the degree of similarity \eqn{S_D}
-(see Details and \code{\link[=sppt_similarity]{sppt_similarity()}}). Default \code{FALSE}.}
+(see Details and \code{\link[=sppt_similarity]{sppt_similarity()}}). Default \code{NULL}: \code{TRUE} with
+permutation p-values, where it is computed directly and quickly, and
+\code{FALSE} with \code{method = "bootstrap"}, where it takes extra bootstraps.}
 
 \item{similarity_level}{Numeric in (0, 1). Bootstrap p-values only:
 probability that a retest of the redistributed patterns gives
@@ -229,7 +231,8 @@ differences, however many there are, are spatially organised;
 \item a \strong{cluster test} (\code{\link[=sppt_clusters]{sppt_clusters()}}), which asks whether clusters of
 flagged units are larger than false positives alone produce on the same
 map. Clusters beyond chance are outlined on the p-value map;
-\item optionally, the \strong{degree of similarity} \eqn{S_D}
+\item the \strong{degree of similarity} \eqn{S_D} (by default under permutation
+p-values)
 (\code{\link[=sppt_similarity]{sppt_similarity()}}).
 }
 }
@@ -296,7 +299,7 @@ is computed exactly in the same way, by distance from the expected count
 including units with no events, which are informative here. Everything
 else is reported as usual: the S index and its sameness test (now: no
 more different than a random allocation), \eqn{S_D} with
-\code{similarity = TRUE} (only the observed pattern is moved), the arrangement
+by default (only the observed pattern is moved), the arrangement
 and cluster tests and the maps. The expected counts of the random pattern
 are added as column \code{random}. Confidence intervals and \code{fix_base} do not
 apply.
@@ -307,16 +310,17 @@ whether S is lower than that. Under permutation p-values the probability
 that each unit is flagged by chance is known exactly, and the number of
 units flagged by chance follows a Poisson-binomial distribution, so the
 test allows for units that cannot reach \code{alpha} (see \code{\link[=sppt_sameness]{sppt_sameness()}}).
-S does not measure how similar two patterns are. With \code{similarity = TRUE},
-\code{sppt()} also reports the degree of similarity \eqn{S_D}: one minus the
+S does not measure how similar two patterns are. \code{sppt()} also reports the degree of similarity \eqn{S_D}: one minus the
 smallest share of events that would have to be redistributed within one
 pattern for the test to give \eqn{S \ge 1 - \alpha}. It is computed
 moving each pattern in turn, and \eqn{S_D} uses the smaller share; the
 report gives the share and number of events for both. Under permutation
 p-values it is computed directly; under bootstrap p-values it takes extra
-bootstraps and uses \code{similarity_level}. It is off by default, and can also
-be computed afterwards with \code{\link[=sppt_similarity]{sppt_similarity()}}, which describes the
-method. It always uses the uncorrected flags.
+bootstraps and uses \code{similarity_level}. It is on by default under
+permutation p-values and off under bootstrap p-values (\code{similarity}), and
+can also be computed afterwards with \code{\link[=sppt_similarity]{sppt_similarity()}}, which describes
+the method. It always uses the uncorrected flags. It is not defined with
+\code{compare = "counts"}.
 
 \strong{Clusters.} With \code{clusters = TRUE} (default) the flagged units are
 grouped into clusters, within each direction of difference, and compared
