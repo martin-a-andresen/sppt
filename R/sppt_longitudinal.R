@@ -389,8 +389,9 @@ sppt_longitudinal <- function(data,
       if (keep_boot) boot_list[[i]] <- matrix(0, nrow = N, ncol = B)
     } else {
       if (verbose)
-        message("Running ", B, " bootstrap samples on ", n_i,
-                " events for ", count_col[i], "...")
+        message("Running ", B, " bootstrap samples (",
+                if (keep_boot) "envelopes and p-values" else "envelopes",
+                ") on ", n_i, " events for ", count_col[i], "...")
       if (!is.null(seed)) set.seed(seed + i - 1)
 
       # Expand events, build a sparse one-hot matrix, multiply by the
@@ -567,6 +568,11 @@ sppt_longitudinal <- function(data,
   # ---------------------------------------------------------------------------
   pvalue_matrix <- NULL
   if (calculate_pvalues) {
+    if (verbose && perm)
+      message("Computing exact permutation p-values (",
+              if (p_type == "exact") "exact" else "mid-p",
+              ") for each period against ", count_col[1],
+              "; no resampling...")
 
     # lambda_min diagnostic for each period pair
     pu_base <- mean(result[[count_col[1]]], na.rm = TRUE)
