@@ -14,7 +14,7 @@ sppt_longitudinal(
   seed = NULL,
   alpha = 0.05,
   sameness_tau = 0.05,
-  similarity = FALSE,
+  similarity = NULL,
   similarity_level = 0.95,
   clusters = TRUE,
   cluster_rule = c("one_gap", "contiguous"),
@@ -82,7 +82,9 @@ test for the first against the last period. Default \code{0.05}.}
 
 \item{similarity}{Logical. Compute the degree of similarity \eqn{S_D} for
 the first against the last period (see \code{\link[=sppt_similarity]{sppt_similarity()}}). Default
-\code{FALSE}, because it takes extra bootstraps.}
+\code{NULL}: \code{TRUE} with permutation p-values, where it is computed directly
+and quickly, and \code{FALSE} with \code{method = "bootstrap"}, where it takes
+extra bootstraps.}
 
 \item{similarity_level}{Numeric in (0, 1). Bootstrap p-values only:
 probability that a retest of the redistributed patterns gives
@@ -266,8 +268,8 @@ either period of a comparison get \code{NA}.
 \strong{First against last period.} With p-values, the first and last
 periods are also compared as two patterns, as \code{\link[=sppt]{sppt()}} would, on shares:
 the robust S index over units not empty in both, its sameness test at
-\code{sameness_tau}, with \code{similarity = TRUE} the degree of similarity
-\eqn{S_D} (see \code{\link[=sppt_similarity]{sppt_similarity()}}), and, with \code{clusters = TRUE}, the
+\code{sameness_tau}, the degree of similarity \eqn{S_D} (by default under
+permutation p-values; see \code{similarity} and \code{\link[=sppt_similarity]{sppt_similarity()}}), and, with \code{clusters = TRUE}, the
 cluster test (\code{\link[=sppt_clusters]{sppt_clusters()}}), whose clusters beyond chance are
 outlined on the \code{"p_first_last"} map. This summarises how far the pattern
 moved over the whole series; the trends describe how it got there. With

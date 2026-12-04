@@ -270,12 +270,12 @@ test_that("console output fits in 70 columns", {
                                                      seed = 1)))), 70)
 })
 
-test_that("S_D is off by default and does not change the rest", {
+test_that("S_D on or off does not change the rest", {
   run <- function(...) sppt(vancouver_ct, group_col = "id",
                             count_col = c("BNER2021", "BNEC2021"), seed = 1,
                             verbose = FALSE, create_maps = FALSE,
                             cluster_nsim = 199, ...)
-  res0 <- run()
+  res0 <- run(similarity = FALSE)
   expect_null(attr(res0, "sppt_summary")$similarity)
   expect_false(any(grepl("S_D", capture.output(summary(res0)))))
   res1 <- run(similarity = TRUE)
@@ -480,4 +480,25 @@ test_that("CI overlap notes when many units have one pattern empty", {
              calculate_ci = TRUE, verbose = FALSE, create_maps = FALSE,
              arrangement = FALSE)
   expect_lt(attr(ct, "sppt_summary")$ci_one_empty, 0.2)
+})
+
+test_that("S_D is on by default for permutation, off for the bootstrap", {
+  run <- function(...) suppressWarnings(
+    sppt(vancouver_ct, group_col = "id",
+         count_col = c("BNER2021", "BNEC2021"), verbose = FALSE,
+         create_maps = FALSE, arrangement = FALSE, clusters = FALSE, ...))
+  s <- function(r) attr(r, "sppt_summary")$similarity
+  expect_false(is.null(s(run())))
+  expect_equal(s(run())$s_index_d,
+               attr(sppt_similarity(run(similarity = FALSE)), "s_index_d"))
+  expect_null(s(run(similarity = FALSE)))
+  expect_null(s(run(method = "bootstrap", B = 199, seed = 1)))
+  expect_silent(r <- run(compare = "counts"))
+  expect_null(s(r))
+  expect_warning(sppt(vancouver_ct, group_col = "id",
+                      count_col = c("BNER2021", "BNEC2021"), verbose = FALSE,
+                      create_maps = FALSE, arrangement = FALSE,
+                      clusters = FALSE, compare = "counts",
+                      similarity = TRUE), "not defined")
+  expect_error(run(similarity = NA), "TRUE or FALSE")
 })

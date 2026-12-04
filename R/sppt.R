@@ -23,7 +23,8 @@
 #' * a **cluster test** ([sppt_clusters()]), which asks whether clusters of
 #'   flagged units are larger than false positives alone produce on the same
 #'   map. Clusters beyond chance are outlined on the p-value map;
-#' * optionally, the **degree of similarity** \eqn{S_D}
+#' * the **degree of similarity** \eqn{S_D} (by default under permutation
+#'   p-values)
 #'   ([sppt_similarity()]).
 #'
 #' @details
@@ -89,7 +90,7 @@
 #' including units with no events, which are informative here. Everything
 #' else is reported as usual: the S index and its sameness test (now: no
 #' more different than a random allocation), \eqn{S_D} with
-#' `similarity = TRUE` (only the observed pattern is moved), the arrangement
+#' by default (only the observed pattern is moved), the arrangement
 #' and cluster tests and the maps. The expected counts of the random pattern
 #' are added as column `random`. Confidence intervals and `fix_base` do not
 #' apply.
@@ -100,16 +101,17 @@
 #' that each unit is flagged by chance is known exactly, and the number of
 #' units flagged by chance follows a Poisson-binomial distribution, so the
 #' test allows for units that cannot reach `alpha` (see [sppt_sameness()]).
-#' S does not measure how similar two patterns are. With `similarity = TRUE`,
-#' `sppt()` also reports the degree of similarity \eqn{S_D}: one minus the
+#' S does not measure how similar two patterns are. `sppt()` also reports the degree of similarity \eqn{S_D}: one minus the
 #' smallest share of events that would have to be redistributed within one
 #' pattern for the test to give \eqn{S \ge 1 - \alpha}. It is computed
 #' moving each pattern in turn, and \eqn{S_D} uses the smaller share; the
 #' report gives the share and number of events for both. Under permutation
 #' p-values it is computed directly; under bootstrap p-values it takes extra
-#' bootstraps and uses `similarity_level`. It is off by default, and can also
-#' be computed afterwards with [sppt_similarity()], which describes the
-#' method. It always uses the uncorrected flags.
+#' bootstraps and uses `similarity_level`. It is on by default under
+#' permutation p-values and off under bootstrap p-values (`similarity`), and
+#' can also be computed afterwards with [sppt_similarity()], which describes
+#' the method. It always uses the uncorrected flags. It is not defined with
+#' `compare = "counts"`.
 #'
 #' **Clusters.** With `clusters = TRUE` (default) the flagged units are
 #' grouped into clusters, within each direction of difference, and compared
@@ -238,7 +240,9 @@
 #' @param use_percentages Logical. Express proportions as percentages
 #'   (0-100) rather than as proportions (0-1). Default `TRUE`.
 #' @param similarity Logical. Compute the degree of similarity \eqn{S_D}
-#'   (see Details and [sppt_similarity()]). Default `FALSE`.
+#'   (see Details and [sppt_similarity()]). Default `NULL`: `TRUE` with
+#'   permutation p-values, where it is computed directly and quickly, and
+#'   `FALSE` with `method = "bootstrap"`, where it takes extra bootstraps.
 #' @param similarity_level Numeric in (0, 1). Bootstrap p-values only:
 #'   probability that a retest of the redistributed patterns gives
 #'   \eqn{S \ge 1 - \alpha}. Default 0.95.
@@ -359,7 +363,7 @@ sppt <- function(data,
                  fix_base           = FALSE,
                  random_by          = "exposure",
                  use_percentages    = TRUE,
-                 similarity         = FALSE,
+                 similarity         = NULL,
                  similarity_level   = 0.95,
                  verbose            = TRUE,
                  create_maps        = TRUE,
@@ -390,6 +394,10 @@ sppt <- function(data,
   compare      <- match.arg(compare)
   perm <- method == "permutation"
   by_count <- compare == "counts"
+  # S_D is on by default under permutation p-values (fast, exact) and off
+  # under bootstrap p-values (extra bootstraps); not defined for counts
+  similarity_default <- is.null(similarity)
+  if (similarity_default) similarity <- perm && !by_count
 
   # One column, or one column and "random": test the column against a random
   # allocation of its events to the units.
@@ -417,7 +425,7 @@ sppt <- function(data,
               "\"counts\"`; p-values are used.", call. = FALSE)
       calculate_ci <- FALSE
     }
-    if (isTRUE(similarity)) {
+    if (isTRUE(similarity) && !similarity_default) {
       warning("S_D is not defined for counts, because the totals are not ",
               "held fixed; not computed.", call. = FALSE)
       similarity <- FALSE

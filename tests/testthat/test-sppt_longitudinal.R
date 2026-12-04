@@ -112,7 +112,8 @@ test_that("first against last matches sppt() on the same two periods", {
   expect_equal(fl$n_sig, sd$n_sig_pv)
   expect_equal(fl$sameness$p_value, sd$sameness$p_value)
   expect_equal(fl$sameness$method, "Poisson-binomial")
-  expect_null(fl$similarity)
+  # S_D is on by default under permutation and matches sppt()
+  expect_equal(fl$similarity$s_index_d, sd$similarity$s_index_d)
   expect_false(is.null(fl$clusters))
   r2 <- sppt_longitudinal(vancouver_ct, group_col = "id",
                           count_col = paste0("BNER", 2003:2006),
@@ -143,4 +144,17 @@ test_that("the count option compares counts with a binomial test", {
   dx <- abs(b - m / 2)
   mid <- sum(f[d > dx + 1e-9]) + sum(f[abs(d - dx) <= 1e-9]) / 2
   expect_equal(unname(attr(res, "pvalue_matrix")[3, 3]), mid)
+})
+
+test_that("first-last S_D is on by default for permutation only", {
+  run <- function(...) suppressWarnings(
+    sppt_longitudinal(vancouver_ct, group_col = "id",
+                      count_col = paste0("BNER", 2019:2021), verbose = FALSE,
+                      create_maps = FALSE, create_time_plot = FALSE,
+                      clusters = FALSE, ...))
+  expect_false(is.null(attr(run(), "first_last")$similarity))
+  expect_null(attr(run(similarity = FALSE), "first_last")$similarity)
+  expect_null(attr(run(method = "bootstrap", B = 199, seed = 1),
+                   "first_last")$similarity)
+  expect_error(run(similarity = "yes"), "TRUE, FALSE or NULL")
 })

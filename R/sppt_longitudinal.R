@@ -30,8 +30,8 @@
 #' **First against last period.** With p-values, the first and last
 #' periods are also compared as two patterns, as [sppt()] would, on shares:
 #' the robust S index over units not empty in both, its sameness test at
-#' `sameness_tau`, with `similarity = TRUE` the degree of similarity
-#' \eqn{S_D} (see [sppt_similarity()]), and, with `clusters = TRUE`, the
+#' `sameness_tau`, the degree of similarity \eqn{S_D} (by default under
+#' permutation p-values; see `similarity` and [sppt_similarity()]), and, with `clusters = TRUE`, the
 #' cluster test ([sppt_clusters()]), whose clusters beyond chance are
 #' outlined on the `"p_first_last"` map. This summarises how far the pattern
 #' moved over the whole series; the trends describe how it got there. With
@@ -65,7 +65,9 @@
 #'   test for the first against the last period. Default `0.05`.
 #' @param similarity Logical. Compute the degree of similarity \eqn{S_D} for
 #'   the first against the last period (see [sppt_similarity()]). Default
-#'   `FALSE`, because it takes extra bootstraps.
+#'   `NULL`: `TRUE` with permutation p-values, where it is computed directly
+#'   and quickly, and `FALSE` with `method = "bootstrap"`, where it takes
+#'   extra bootstraps.
 #' @param similarity_level Numeric in (0, 1). Bootstrap p-values only:
 #'   probability that a retest of the redistributed patterns gives
 #'   \eqn{S \ge 1 - \alpha}. Default 0.95.
@@ -206,7 +208,7 @@ sppt_longitudinal <- function(data,
                               seed                = NULL,
                               alpha               = 0.05,
                               sameness_tau        = 0.05,
-                              similarity          = FALSE,
+                              similarity          = NULL,
                               similarity_level    = 0.95,
                               clusters            = TRUE,
                               cluster_rule        = c("one_gap",
@@ -258,6 +260,11 @@ sppt_longitudinal <- function(data,
   cluster_rule <- match.arg(cluster_rule)
   perm   <- method == "permutation"
   p_type <- if (pvalue_type == "auto") "mid" else pvalue_type
+  # S_D for first vs last: on by default under permutation p-values (fast,
+  # exact), off under bootstrap p-values (extra bootstraps)
+  if (is.null(similarity)) similarity <- perm
+  if (!is.logical(similarity) || length(similarity) != 1L || is.na(similarity))
+    stop("`similarity` must be TRUE, FALSE or NULL.", call. = FALSE)
   if (!perm && pvalue_type != "auto")
     warning("`pvalue_type` applies to permutation p-values only; ",
             "bootstrap p-values are used as they are.", call. = FALSE)
