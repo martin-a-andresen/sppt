@@ -23,6 +23,10 @@
   (`similarity = NULL`): it is computed directly and quickly. It stays off
   by default with `method = "bootstrap"`, where it takes extra bootstraps,
   and is not computed with `compare = "counts"`.
+* `sppt_longitudinal()` progress messages say what the bootstrap samples
+  are for: the envelopes only under permutation p-values (which are exact
+  and need no resampling), the envelopes and p-values with
+  `method = "bootstrap"`.
 * The bootstrap p-values of version 1.1.0 remain available with
   `method = "bootstrap"`, which reproduces earlier results. They are
   calibrated only when the two patterns are of similar size, within about

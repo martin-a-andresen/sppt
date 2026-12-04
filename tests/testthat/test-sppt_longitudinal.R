@@ -158,3 +158,21 @@ test_that("first-last S_D is on by default for permutation only", {
                    "first_last")$similarity)
   expect_error(run(similarity = "yes"), "TRUE, FALSE or NULL")
 })
+
+test_that("progress messages say what the bootstrap samples are for", {
+  run <- function(...) suppressWarnings(capture.output(
+    sppt_longitudinal(vancouver_ct, group_col = "id",
+                      count_col = paste0("BNER", 2019:2021), seed = 1,
+                      create_maps = FALSE, create_time_plot = FALSE,
+                      clusters = FALSE, similarity = FALSE, B = 99, ...)))
+  m <- character()
+  withCallingHandlers(run(), message = function(c) {
+    m <<- c(m, conditionMessage(c)); invokeRestart("muffleMessage") })
+  expect_true(any(grepl("bootstrap samples \\(envelopes\\) on", m)))
+  expect_true(any(grepl("exact permutation p-values \\(mid-p\\)", m)))
+  m <- character()
+  withCallingHandlers(run(method = "bootstrap"), message = function(c) {
+    m <<- c(m, conditionMessage(c)); invokeRestart("muffleMessage") })
+  expect_true(any(grepl("\\(envelopes and p-values\\)", m)))
+  expect_false(any(grepl("permutation", m)))
+})
