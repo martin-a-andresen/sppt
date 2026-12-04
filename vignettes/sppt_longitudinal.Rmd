@@ -31,7 +31,6 @@ res <- sppt_longitudinal(
   data             = vancouver_ct,
   group_col        = "id",
   count_col        = paste0("BNER", 2003:2025),
-  B                = 999,
   alpha            = 0.05,
   seed             = 171717,
   verbose          = FALSE,
@@ -39,18 +38,21 @@ res <- sppt_longitudinal(
 )
 ```
 
-The time plot shows total events per period with the summed bootstrap
-envelopes.
+The time plot shows total events per period.
 
-Two sets of results are returned. The **p-value** results test each period
-against 2003 at `alpha`, with the permutation p-values of `sppt()` (mid-p by
-default), which stay valid when the totals change a lot over the series: a
-unit is stable when no period differs significantly. The **envelope**
-results use bootstrap confidence intervals: a unit is stable when all its
-intervals overlap. For units that are not stable, a trend is fitted to the
-unit's share of events over time. `method = "bootstrap"` gives the bootstrap
-p-values of version 1.1.0 and Andresen (2026); the envelope results do not
-depend on `method`.
+The results test each period against 2003 at `alpha`, with the permutation
+p-values of `sppt()` (mid-p by default), which are exact and stay valid when
+the totals change a lot over the series: a unit is stable when no period
+differs significantly. For units that are not stable, a trend is fitted to
+the unit's share of events over time. `method = "bootstrap"` gives the
+bootstrap p-values of version 1.1.0 and Andresen (2026).
+
+With `calculate_ci = TRUE` (off by default, as in `sppt()`) a second set of
+**envelope** results is added, from bootstrap confidence intervals: a unit
+is stable when all its intervals overlap. These come with their own
+columns, indices, trend tables and maps, and the time plot shows the summed
+envelopes. They do not depend on `method`, and with `method = "bootstrap"`
+they reproduce version 1.1.0 in full.
 
 `summary()` gives the S indices, the comparison of the first and last
 periods (robust S and its sameness test, the cluster test, and S_D) and the trend counts at a glance.
@@ -77,8 +79,8 @@ attr(res, "interval_table_p_linear")
 
 ## Maps
 
-With `create_maps = TRUE` (the default) the function prints up to 19 maps
-and stores them on the result. The `"p_first_last"` map shows the units
+With `create_maps = TRUE` (the default) the function prints up to 10 maps
+(up to 19 with `calculate_ci = TRUE`) and stores them on the result. The `"p_first_last"` map shows the units
 flagged between the first and last periods, with clusters beyond chance
 outlined. `sppt_map()` redraws any of them with a
 different layout; its help page lists the map names.
@@ -128,7 +130,8 @@ res <- sppt_longitudinal(
   count_col           = paste0("BNER", 2003:2025), # first = base period
   method              = "permutation", # or "bootstrap" (sppt 1.1.0)
   pvalue_type         = "auto",     # mid-p
-  B                   = "auto",     # 4999 at alpha = 0.05 (envelopes)
+  B                   = "auto",     # 4999 at alpha = 0.05; envelopes and
+                                    # bootstrap p-values only
   seed                = NULL,       # set for reproducible results
   alpha               = 0.05,       # unit-level significance level
   sameness_tau        = 0.05,       # sameness test, first vs last period
@@ -137,7 +140,8 @@ res <- sppt_longitudinal(
   clusters            = TRUE,       # cluster test, first vs last period
   cluster_rule        = "one_gap",  # or "contiguous"
   cluster_nsim        = 999,        # null draws for the cluster test
-  calculate_pvalues   = TRUE,       # p-value results alongside envelopes
+  calculate_pvalues   = TRUE,       # p-value results
+  calculate_ci        = FALSE,      # TRUE adds the envelope results
   conf_level          = 0.85,       # envelope level; about alpha = 0.05
   fix_base            = FALSE,      # TRUE = treat the base shares as known
   use_percentages     = TRUE,       # shares (0-100) rather than counts
@@ -149,7 +153,7 @@ res <- sppt_longitudinal(
   jenks_gvf_threshold = 0.05,       # GVF stopping rule for "optimal"
   verbose             = TRUE,       # print the console report
   create_maps         = TRUE,       # build, print and store the maps
-  create_time_plot    = TRUE,       # plot totals and envelopes over time
+  create_time_plot    = TRUE,       # plot totals (and envelopes) over time
   export_dir          = NULL,       # required for any export
   export_maps         = FALSE,
   map_format          = "png",

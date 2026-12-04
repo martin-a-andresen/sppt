@@ -28,7 +28,7 @@ of a \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} result.
 \donttest{
 res <- sppt_longitudinal(vancouver_ct, group_col = "id",
                          count_col = paste0("BNER", 2003:2010),
-                         B = 199, seed = 42, verbose = FALSE,
+                         seed = 42, verbose = FALSE,
                          create_maps = FALSE, create_time_plot = FALSE)
 summary(res)
 }

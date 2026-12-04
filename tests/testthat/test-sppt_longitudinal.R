@@ -3,14 +3,15 @@ test_that("longitudinal p-values are bounded and trends are classified", {
                           count_col = paste0("BNER", 2003:2010),
                           method = "bootstrap", B = 99, seed = 1,
                           verbose = FALSE, create_maps = FALSE,
-                          create_time_plot = FALSE, clusters = FALSE)
+                          create_time_plot = FALSE, clusters = FALSE,
+                          calculate_ci = TRUE)
   pm <- attr(rb, "pvalue_matrix")[, -1]
   expect_true(all(pm >= 1 / 100 & pm <= 1))
   res <- sppt_longitudinal(vancouver_ct, group_col = "id",
                            count_col = paste0("BNER", 2003:2010),
                            B = 99, seed = 1, verbose = FALSE,
                            create_maps = FALSE, create_time_plot = FALSE,
-                           cluster_nsim = 99)
+                           cluster_nsim = 99, calculate_ci = TRUE)
   pm <- attr(res, "pvalue_matrix")[, -1]
   expect_true(all(is.na(pm) | (pm > 0 & pm <= 1)))
   # Envelopes do not depend on the method
@@ -32,13 +33,14 @@ test_that("fix_base runs through the p-value step", {
     vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2007),
     method = "bootstrap", B = 99, seed = 1, fix_base = TRUE,
     verbose = FALSE, create_maps = FALSE, create_time_plot = FALSE,
-    clusters = FALSE))
+    clusters = FALSE, calculate_ci = TRUE))
   expect_equal(res$BNER2003_L, res$BNER2003_U)
   expect_false(anyNA(attr(res, "pvalue_matrix")[, -1]))
   rp <- suppressWarnings(sppt_longitudinal(
     vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2007),
     B = 99, seed = 1, fix_base = TRUE, verbose = FALSE,
-    create_maps = FALSE, create_time_plot = FALSE, clusters = FALSE))
+    create_maps = FALSE, create_time_plot = FALSE, clusters = FALSE,
+    calculate_ci = TRUE))
   expect_equal(rp$BNER2003_L, rp$BNER2003_U)
   expect_false(is.null(attr(rp, "first_last")$sameness))
 })
@@ -52,7 +54,8 @@ test_that("envelope bounds follow the rows of data, not sorted IDs", {
   res <- sppt_longitudinal(d, group_col = "id",
                            count_col = paste0("BNER", 2003:2005),
                            B = 99, seed = 1, verbose = FALSE,
-                           create_maps = FALSE, create_time_plot = FALSE)
+                           create_maps = FALSE, create_time_plot = FALSE,
+                           calculate_ci = TRUE)
   zero <- d$BNER2003 == 0
   expect_true(all(res$BNER2003_U[zero] == 0))
   expect_true(all(res$BNER2003_U[!zero] > 0))
@@ -165,14 +168,73 @@ test_that("progress messages say what the bootstrap samples are for", {
                       count_col = paste0("BNER", 2019:2021), seed = 1,
                       create_maps = FALSE, create_time_plot = FALSE,
                       clusters = FALSE, similarity = FALSE, B = 99, ...)))
-  m <- character()
-  withCallingHandlers(run(), message = function(c) {
-    m <<- c(m, conditionMessage(c)); invokeRestart("muffleMessage") })
-  expect_true(any(grepl("bootstrap samples \\(envelopes\\) on", m)))
+  msgs <- function(...) {
+    m <- character()
+    withCallingHandlers(run(...), message = function(c) {
+      m <<- c(m, conditionMessage(c)); invokeRestart("muffleMessage") })
+    m
+  }
+  m <- msgs()                          # permutation, no envelopes: no bootstrap
+  expect_false(any(grepl("bootstrap samples", m)))
   expect_true(any(grepl("exact permutation p-values \\(mid-p\\)", m)))
-  m <- character()
-  withCallingHandlers(run(method = "bootstrap"), message = function(c) {
-    m <<- c(m, conditionMessage(c)); invokeRestart("muffleMessage") })
-  expect_true(any(grepl("\\(envelopes and p-values\\)", m)))
+  m <- msgs(calculate_ci = TRUE)
+  expect_true(any(grepl("bootstrap samples \\(envelopes\\) on", m)))
+  m <- msgs(method = "bootstrap")
+  expect_true(any(grepl("bootstrap samples \\(p-values\\) on", m)))
   expect_false(any(grepl("permutation", m)))
+  m <- msgs(method = "bootstrap", calculate_ci = TRUE)
+  expect_true(any(grepl("\\(envelopes and p-values\\)", m)))
+})
+
+test_that("envelope results only with calculate_ci = TRUE", {
+  run <- function(...) suppressWarnings(
+    sppt_longitudinal(vancouver_ct, group_col = "id",
+                      count_col = paste0("BNER", 2003:2008), seed = 1,
+                      B = 99, verbose = FALSE, create_maps = FALSE,
+                      create_time_plot = FALSE, clusters = FALSE, ...))
+  r0 <- run()
+  env_cols <- c("BNER2003_L", "BNER2003_U", "BNER_intervals_overlap",
+                "BNER_max_overlap_proportion", "BNER_sustained_zero",
+                "BNER_Trend", "BNER_Linear_R2")
+  expect_false(any(env_cols %in% names(r0)))
+  expect_null(attr(r0, "s_index_overlap"))
+  expect_null(attr(r0, "interval_table_linear"))
+  expect_null(attr(r0, "sppt_long_meta")$B)
+  expect_true("BNER_sustained_zero_p" %in% names(r0))
+  out <- capture.output(s0 <- summary(r0))
+  expect_false(any(grepl("Envelope|Bootstrap B", out)))
+  expect_null(s0$indices$envelope)
+  expect_null(s0$trend$envelope)
+  maps0 <- sppt_map(r0)
+  expect_true(all(startsWith(names(maps0), "p_")))
+  expect_length(maps0, 9L)
+
+  r1 <- run(calculate_ci = TRUE)
+  expect_true(all(env_cols %in% names(r1)))
+  expect_length(sppt_map(r1), 16L)
+  expect_output(summary(r1), "Bootstrap B    : 99 \\(envelopes\\)")
+  # p-value results do not depend on calculate_ci
+  strip <- function(x) sf::st_drop_geometry(x)[, names(r0)[names(r0) != "geometry"]]
+  expect_equal(strip(r0), strip(r1))
+  expect_equal(attr(r0, "first_last"), attr(r1, "first_last"))
+
+  # Bootstrap p-values: identical with or without the envelopes
+  b0 <- run(method = "bootstrap")
+  b1 <- run(method = "bootstrap", calculate_ci = TRUE)
+  expect_equal(attr(b0, "pvalue_matrix"), attr(b1, "pvalue_matrix"))
+  expect_output(summary(b0), "Bootstrap B    : 99 \\(p-values\\)")
+  expect_output(summary(b1), "99 \\(envelopes and p-values\\)")
+
+  expect_error(run(calculate_pvalues = FALSE), "Nothing to compute")
+  e <- run(calculate_pvalues = FALSE, calculate_ci = TRUE)
+  expect_true("BNER_Trend" %in% names(e))
+  expect_null(attr(e, "first_last"))
+  expect_error(run(calculate_ci = NA), "TRUE or FALSE")
+
+  # Time plot draws without the band
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  expect_silent(suppressWarnings(sppt_longitudinal(
+    vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2005),
+    verbose = FALSE, create_maps = FALSE, clusters = FALSE)))
 })

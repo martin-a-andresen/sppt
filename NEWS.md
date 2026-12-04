@@ -23,10 +23,15 @@
   (`similarity = NULL`): it is computed directly and quickly. It stays off
   by default with `method = "bootstrap"`, where it takes extra bootstraps,
   and is not computed with `compare = "counts"`.
+* `sppt_longitudinal()` gains `calculate_ci` (default `FALSE`, as in
+  `sppt()`). The bootstrap envelope results (the `_L` and `_U` columns,
+  envelope indices, trends, trend tables and maps, and the band on the time
+  plot) are produced only with `calculate_ci = TRUE`. By default, with
+  permutation p-values, no bootstrap is run at all. With
+  `method = "bootstrap"` and `calculate_ci = TRUE` the results of 1.1.0 are
+  reproduced in full.
 * `sppt_longitudinal()` progress messages say what the bootstrap samples
-  are for: the envelopes only under permutation p-values (which are exact
-  and need no resampling), the envelopes and p-values with
-  `method = "bootstrap"`.
+  are for (envelopes, p-values or both).
 * The bootstrap p-values of version 1.1.0 remain available with
   `method = "bootstrap"`, which reproduces earlier results. They are
   calibrated only when the two patterns are of similar size, within about
