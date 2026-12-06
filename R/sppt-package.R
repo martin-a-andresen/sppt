@@ -16,8 +16,8 @@
 #'   same.
 #' * [sppt_map()] redraws the maps from either analysis with a chosen layout.
 #' * [sppt_concentration()] measures crime concentration with the standard
-#'   metrics (the Gini and generalised Gini, 50-X, 25-X and 5-X with their
-#'   generalised forms, and the rank envelope), each against random
+#'   metrics (the Gini and generalized Gini, 50-X, 25-X and 5-X with their
+#'   generalized forms, and the rank envelope), each against random
 #'   allocation, and draws the Lorenz curves.
 #' * [sppt_gini_local()] finds the units driving concentration, and
 #'   [sppt_gini_nested()] measures concentration within each higher-level

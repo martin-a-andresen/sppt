@@ -194,6 +194,44 @@ strip_sppt_class <- function(x) {
   x
 }
 
+# Units are drawn by fill for polygons and by colour for lines (street
+# segments). For lines, white (no difference, not significant) becomes light
+# grey, since a white line on a white map is invisible.
+unit_draw <- function(line) {
+  aes_u <- if (line) "colour" else "fill"
+  vis <- function(v) {
+    if (line) v[tolower(v) %in% c("white", "#ffffff")] <- "gray75"
+    v
+  }
+  args_for <- function(a) {
+    if (!is.null(a$na.value)) a$na.value <- vis(a$na.value)
+    a$aesthetics <- aes_u
+    a
+  }
+  list(
+    line = line,
+    aes = aes_u,
+    manual = function(values, ...) do.call(
+      ggplot2::scale_fill_manual,
+      c(list(values = vis(values)), args_for(list(...)))),
+    gradientn = function(colours, ...) do.call(
+      ggplot2::scale_fill_gradientn,
+      c(list(colours = vis(colours)), args_for(list(...)))),
+    gradient2 = function(..., mid = "white") do.call(
+      ggplot2::scale_fill_gradient2,
+      c(list(mid = vis(mid)), args_for(list(...)))),
+    guides = function(guide) do.call(ggplot2::guides,
+                                     stats::setNames(list(guide), aes_u)),
+    layer = function(data, var, colour, linewidth) {
+      if (line)
+        ggplot2::geom_sf(data = data, ggplot2::aes(colour = .data[[var]]),
+                         linewidth = 0.4)
+      else
+        ggplot2::geom_sf(data = data, ggplot2::aes(fill = .data[[var]]),
+                         colour = colour, linewidth = linewidth)
+    })
+}
+
 # Dissolve the outlined units of one direction into a single boundary, so a
 # cluster is drawn by its outer edge rather than by every unit border.
 dissolve_units <- function(x, idx) {
@@ -246,6 +284,7 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
 
   rm <- strip_sppt_class(result)
   if (!is.null(map_crs)) rm <- sf::st_transform(rm, crs = map_crs)
+  u <- unit_draw(is_line_layer(rm))
 
   # Legend sits below the map on two rows by default. Placing it inside the
   # panel depends on the shape of the study area, and a single wide row of
@@ -267,9 +306,8 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
                                                lineheight = 1.1)
     ) +
     legend_theme(layout$legend_position %||% "bottom")
-  legend_2row <- ggplot2::guides(
-    fill = ggplot2::guide_legend(nrow = 2, byrow = TRUE,
-                                 title.position = "top"))
+  legend_2row <- u$guides(
+    ggplot2::guide_legend(nrow = 2, byrow = TRUE, title.position = "top"))
   carto <- list(north_arrow_layer(layout$north_arrow %||% "tr"),
                 scale_bar_layer(layout$scale_bar %||% "bl", 0.35))
 
@@ -277,7 +315,9 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
   lv <- c(paste0(test_name, " > ", base_name),
           paste0(base_name, " > ", test_name),
           "Not significant", "Excluded (0,0)")
-  sig_colors <- stats::setNames(c("black", "gray60", "white", "gray90"), lv)
+  sig_colors <- stats::setNames(
+    if (u$line) c("black", "gray45", "gray75", "gray92") else
+      c("black", "gray60", "white", "gray90"), lv)
   label_dir <- function(d) factor(
     ifelse(is.na(d), lv[4],
            ifelse(d == 1L, lv[1], ifelse(d == -1L, lv[2], lv[3]))),
@@ -287,9 +327,8 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
 
   # Proportional difference
   maps$difference <- ggplot2::ggplot(rm) +
-    ggplot2::geom_sf(ggplot2::aes(fill = .data[["difference"]]),
-                     colour = "gray50", linewidth = 0.2) +
-    ggplot2::scale_fill_gradient2(
+    u$layer(rm, "difference", "gray50", 0.2) +
+    u$gradient2(
       low = "blue", mid = "white", high = "red", midpoint = 0,
       name = if (identical(s$compare, "counts")) "Difference\n(count)"
              else if (isTRUE(s$use_percentages)) "Difference\n(%)"
@@ -321,10 +360,9 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
     unit_col <- "gray70"
     unit_lwd <- 0.1
     p <- ggplot2::ggplot(rm) +
-      ggplot2::geom_sf(ggplot2::aes(fill = .data[["sig_label"]]),
-                       colour = unit_col, linewidth = unit_lwd) +
-      ggplot2::scale_fill_manual(values = sig_colors, name = "Pattern",
-                                 na.value = "gray80", drop = FALSE)
+      u$layer(rm, "sig_label", unit_col, unit_lwd) +
+      u$manual(values = sig_colors, name = "Pattern", na.value = "gray80",
+               drop = FALSE)
     maps$pvalue <- add_cluster_outlines(p, rm, rm$cluster_id,
                                         rm$sig_pvalue_dir) +
       carto + base_theme + legend_2row +
@@ -337,10 +375,9 @@ build_maps_sppt <- function(result, map_crs = NULL, layout = list()) {
   if (!is.null(s$conf_level) && "sig_ci_dir" %in% names(rm)) {
     rm$ci_label <- label_dir(rm$sig_ci_dir)
     maps$ci <- ggplot2::ggplot(rm) +
-      ggplot2::geom_sf(ggplot2::aes(fill = .data[["ci_label"]]),
-                       colour = "gray50", linewidth = 0.2) +
-      ggplot2::scale_fill_manual(values = sig_colors, name = "Pattern",
-                                 na.value = "gray80", drop = FALSE) +
+      u$layer(rm, "ci_label", "gray50", 0.2) +
+      u$manual(values = sig_colors, name = "Pattern", na.value = "gray80",
+               drop = FALSE) +
       carto + base_theme + legend_2row +
       ggplot2::labs(title = sprintf("CI Significance  (conf_level = %.1f%%)",
                                     s$conf_level * 100),
@@ -385,6 +422,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
   rm <- result
   if (!is.null(map_crs)) rm <- sf::st_transform(rm, crs = map_crs)
+  u <- unit_draw(is_line_layer(rm))
 
   # Built-in placement: categorical legends inside the panel at the top left,
   # continuous colour bars on the right. Suits Vancouver.
@@ -408,13 +446,13 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
                                 pad = c(0.65, 0.2)))
   finish <- function(p, pos) p + carto + base_theme + legend_theme(pos)
 
-  bar <- ggplot2::guides(fill = ggplot2::guide_colourbar(
+  bar <- u$guides(ggplot2::guide_colourbar(
     barheight = ggplot2::unit(4, "cm"), barwidth = ggplot2::unit(0.5, "cm")))
-  grey_r2 <- ggplot2::scale_fill_gradientn(
+  grey_r2 <- u$gradientn(
     colours = c("white", "gray20", "gray40", "gray60", "gray80", "black"),
     breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1.0), limits = c(0, 1),
     name = NULL, na.value = "white")
-  slope_scale <- function(lim) ggplot2::scale_fill_gradientn(
+  slope_scale <- function(lim) u$gradientn(
     colours = c("#053061", "#2166ac", "#4393c3", "#92c5de", "#d1e5f0",
                 "white", "#fddbc7", "#f4a582", "#d6604d", "#b2182b",
                 "#67001f"),
@@ -425,7 +463,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
     m <- suppressWarnings(max(abs(x), na.rm = TRUE))
     if (!is.finite(m) || m == 0) 1 else m
   }
-  quad_scale <- ggplot2::scale_fill_manual(
+  quad_scale <- u$manual(
     values = c("-3" = "#053061", "-2" = "#2166ac", "-1" = "#4393c3",
                "0" = "white", "1" = "#d6604d", "2" = "#b2182b",
                "3" = "#67001f"),
@@ -438,9 +476,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
     v <- rm[[var]]
     if (discrete) v <- if (is.null(levels)) factor(v) else factor(v, levels)
     rm$.fill <- v
-    ggplot2::ggplot() +
-      ggplot2::geom_sf(data = rm, ggplot2::aes(fill = .data[[".fill"]]),
-                       colour = "gray50", linewidth = 0.3)
+    ggplot2::ggplot() + u$layer(rm, ".fill", "gray50", 0.3)
   }
 
   maps <- list()
@@ -450,7 +486,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
   if (!identical(meta$calculate_ci, FALSE)) {
     maps$overlap <- finish(
       fill_map(col("intervals_overlap")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("0" = "black", "1" = "white"),
           labels = c("0" = "No complete overlap", "1" = "Complete overlap"),
           name = NULL) +
@@ -458,7 +494,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$s_index_average <- finish(
       fill_map(col("max_overlap_proportion"), discrete = FALSE) +
-        ggplot2::scale_fill_gradientn(
+        u$gradientn(
           colours = c("black", "gray30", "gray50", "gray70", "gray90", "white"),
           breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1.0), limits = c(0, 1),
           name = NULL) +
@@ -467,7 +503,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$sustained_zero <- finish(
       fill_map(col("sustained_zero")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("0" = "white", "1" = "black"),
           labels = c("0" = "Active or always zero",
                      "1" = "Sustained zero decline"),
@@ -476,7 +512,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$trend_all <- finish(
       fill_map(col("Trend_All")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("-1" = "gray80", "0" = "white", "1" = "black"),
           labels = c("-1" = "Decreasing", "0" = "No trend",
                      "1" = "Increasing"),
@@ -486,7 +522,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$trend_linear_sig <- finish(
       fill_map(col("Trend_Linear_Sig")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("-1" = "gray70", "0" = "white", "1" = "black"),
           labels = c("-1" = "Sig Decreasing", "0" = "Not significant",
                      "1" = "Sig Increasing"),
@@ -519,7 +555,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$p_overlap <- finish(
       fill_map(col("intervals_overlap_p")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("0" = "black", "1" = "white"),
           labels = c("0" = "At least one sig period",
                      "1" = "All periods non-significant"),
@@ -529,7 +565,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$p_sig_proportion <- finish(
       fill_map(col("prop_sig_p"), discrete = FALSE) +
-        ggplot2::scale_fill_gradientn(
+        u$gradientn(
           colours = c("white", "gray90", "gray70", "gray50", "gray30",
                       "black"),
           breaks = c(0, 0.2, 0.4, 0.6, 0.8, 1.0), limits = c(0, 1),
@@ -539,7 +575,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$p_sustained_zero <- finish(
       fill_map(col("sustained_zero_p")) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("0" = "white", "1" = "black"),
           labels = c("0" = "Active or always zero",
                      "1" = "Sustained zero decline"),
@@ -549,7 +585,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$p_trend_all <- finish(
       fill_map(col("Trend_p_All"), levels = c(-1L, 0L, 1L)) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("-1" = "gray80", "0" = "white", "1" = "black"),
           labels = c("-1" = "Decreasing", "0" = "No trend",
                      "1" = "Increasing"),
@@ -559,7 +595,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
 
     maps$p_trend_linear_sig <- finish(
       fill_map(col("Trend_p_Linear_Sig"), levels = c(-1L, 0L, 1L)) +
-        ggplot2::scale_fill_manual(
+        u$manual(
           values = c("-1" = "gray70", "0" = "white", "1" = "black"),
           labels = c("-1" = "Sig Decreasing", "0" = "Not significant",
                      "1" = "Sig Increasing"),
@@ -591,7 +627,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
     } else {
       maps$p_trend <- finish(
         fill_map(col("Trend_p")) +
-          ggplot2::scale_fill_manual(
+          u$manual(
             values = c("-2" = "gray50", "-1" = "gray80", "0" = "white",
                        "1" = "gray30", "2" = "black"),
             labels = c("-2" = "Sig Decreasing", "-1" = "Nonsig Decreasing",
@@ -615,11 +651,11 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
                                 ifelse(d == -1L, lv[2], lv[3]))),
                          levels = lv)
       pf <- ggplot2::ggplot() +
-        ggplot2::geom_sf(data = rm, ggplot2::aes(fill = .data[[".fill"]]),
-                         colour = "gray70", linewidth = 0.1) +
-        ggplot2::scale_fill_manual(
-          values = stats::setNames(c("black", "gray60", "white", "gray90"),
-                                   lv),
+        u$layer(rm, ".fill", "gray70", 0.1) +
+        u$manual(
+          values = stats::setNames(
+            if (u$line) c("black", "gray45", "gray75", "gray92") else
+              c("black", "gray60", "white", "gray90"), lv),
           name = NULL, drop = FALSE)
       pf <- add_cluster_outlines(pf, rm, rm[[col("fl_cluster")]], d)
       maps$p_first_last <- finish(

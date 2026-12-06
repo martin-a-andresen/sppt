@@ -22,7 +22,8 @@
 #'
 #' @details
 #' **Cluster rules.** Under `rule = "contiguous"` flagged units join a
-#' cluster only if they share a border or a corner (queen contiguity). Under
+#' cluster only if they share a border or a corner (queen contiguity), or,
+#' for lines such as street segments, if they touch (at an intersection). Under
 #' `rule = "one_gap"` they also join across a single intervening unit of any
 #' kind, which suits fine units, where real spatial processes rarely produce
 #' solid blocks. One-gap clusters are larger, so their ceilings are higher.
@@ -276,10 +277,37 @@ cluster_summary <- function(cl, dir_obs, corrected = FALSE) {
        ceiling = cl$ceiling$min_size[1L], corrected = corrected)
 }
 
-# Cluster tests need neighbours, so polygons.
+# Cluster and arrangement tests need neighbours: polygons (queen
+# contiguity) or lines such as street segments (segments that touch, at an
+# intersection, are neighbours).
 is_polygon_layer <- function(x) {
   gt <- unique(as.character(sf::st_geometry_type(x, by_geometry = TRUE)))
   all(gt %in% c("POLYGON", "MULTIPOLYGON"))
+}
+
+is_line_layer <- function(x) {
+  gt <- unique(as.character(sf::st_geometry_type(x, by_geometry = TRUE)))
+  all(gt %in% c("LINESTRING", "MULTILINESTRING"))
+}
+
+has_contiguity <- function(x) is_polygon_layer(x) || is_line_layer(x)
+
+# Neighbours as an spdep "nb" list: queen contiguity for polygons; for
+# lines, units that touch or cross.
+unit_nb <- function(x) {
+  # spdep's methods for "nb" objects (subset() among them) are registered
+  # only once its namespace is loaded
+  loadNamespace("spdep")
+  if (is_polygon_layer(x)) return(spdep::poly2nb(x, queen = TRUE))
+  g <- sf::st_geometry(x)
+  hits <- sf::st_intersects(g, g)
+  n <- length(g)
+  nb <- lapply(seq_len(n), function(i) {
+    j <- sort(setdiff(as.integer(hits[[i]]), i))
+    if (length(j)) j else 0L
+  })
+  structure(nb, class = "nb", region.id = as.character(seq_len(n)),
+            type = "touching lines", sym = TRUE)
 }
 
 #' @rdname sppt_clusters
@@ -325,7 +353,7 @@ print.sppt_clusters <- function(x, ...) {
 
 # Unit pairs (i < j) that may join a cluster under the given rule.
 cluster_edges <- function(x, rule) {
-  nb <- spdep::poly2nb(x, queen = TRUE)
+  nb <- unit_nb(x)
   n  <- length(nb)
   from <- rep(seq_len(n), lengths(nb))
   to   <- unlist(nb, use.names = FALSE)

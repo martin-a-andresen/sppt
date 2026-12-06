@@ -4,7 +4,7 @@
 #' The concentration of events among the lower-level units inside each
 #' higher-level unit, such as street segments within census tracts or
 #' addresses within street segments: the nested Gini coefficients of
-#' O'Brien (2019). Each nest's generalised Gini is compared with its own
+#' O'Brien (2019). Each nest's generalized Gini is compared with its own
 #' random allocation, so that a nest with few events is not read as highly
 #' concentrated just because a handful of events can only fall in a handful
 #' of units. Each nest gets an expected Gini, an envelope, a marginal Gini
@@ -15,7 +15,7 @@
 #' **Within each nest.** The nest's events are allocated at random to its
 #' lower-level units `R` times (a multinomial allocation of the nest's
 #' total), by default in proportion to exposure (area for polygons, length
-#' for lines), and the generalised Gini (Bernasco and Steenbeek 2017) is
+#' for lines), and the generalized Gini (Bernasco and Steenbeek 2017) is
 #' computed for each allocation. The expected Gini is their median, the
 #' envelope their central `level` share, the marginal Gini the observed
 #' minus the expected value. With `alternative = "greater"` (default) the
@@ -39,7 +39,7 @@
 #' 99,999. Two-sided, the smallest p-value is \eqn{2/(R + 1)}, so `R` is
 #' doubled.
 #'
-#' **City-wide.** For comparison, the generalised Gini of all lower-level
+#' **City-wide.** For comparison, the generalized Gini of all lower-level
 #' units is tested against random allocation over the whole layer (at most
 #' 999 allocations).
 #'
@@ -64,7 +64,7 @@
 #' @param R `"auto"` (default; see Details) or the number of random
 #'   allocations for each nest, at least 19.
 #' @param level Width of the envelopes. Default 0.95.
-#' @param unbiased Logical. Unbiased generalised Gini (see [sppt_gini()])?
+#' @param unbiased Logical. Unbiased generalized Gini (see [sppt_gini()])?
 #'   Default `TRUE`.
 #' @param min_events,min_units Minimum events and lower-level units for a
 #'   nest to be tested. Default 5 and 5, as in O'Brien (2019).
@@ -116,6 +116,12 @@
 #'
 #' @examples
 #' \donttest{
+#' # Street segments nested in census tracts (column ct of vancouver_seg)
+#' ct <- vancouver_ct
+#' ct$ct <- ct$id
+#' ng <- sppt_gini_nested(vancouver_seg, "BNEC2021", nest_col = "ct",
+#'                        nest_data = ct, seed = 1)
+#'
 #' # Dissemination areas nested in census tracts, each assigned to the
 #' # tract containing its centroid
 #' da <- vancouver_da
@@ -123,10 +129,8 @@
 #' hit <- sf::st_intersects(cen, vancouver_ct)
 #' da$ct <- vancouver_ct$id[vapply(hit, function(h) h[1L], 1L)]
 #' da <- da[!is.na(da$ct), ]
-#' ct <- vancouver_ct
-#' ct$ct <- ct$id
-#' ng <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", nest_data = ct,
-#'                        seed = 1)
+#' ng_da <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", nest_data = ct,
+#'                           seed = 1)
 #' }
 #' @seealso [sppt_concentration()], [sppt_gini_local()], [sppt_gini()]
 #' @export
@@ -208,7 +212,7 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
                             NA_character_)
     nests[[nm]] <- res
 
-    # City-wide generalised Gini against random allocation
+    # City-wide generalized Gini against random allocation
     Rc <- min(R, 999L)
     n_all <- length(x)
     S <- sorted_draws(sum(x), expo$w / sum(expo$w), Rc,
@@ -266,7 +270,7 @@ nested_R <- function(R, m, correction, alpha, alternative = "greater") {
   R
 }
 
-# Generalised Gini of R random allocations of N events over a nest's units
+# Generalized Gini of R random allocations of N events over a nest's units
 # (exposure w). Each column is sorted in one vectorised order() call.
 nest_gini_sim <- function(N, w, R, unbiased) {
   n <- length(w)

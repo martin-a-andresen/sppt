@@ -84,15 +84,15 @@ test on the robust S index. Separate from \code{alpha}, which governs the
 flagging of individual units. Default \code{0.05}.}
 
 \item{arrangement}{Logical. Run the arrangement test (global Moran's I on
-the signed evidence surface). Requires polygon geometry. Default
-\code{TRUE}.}
+the signed evidence surface). Requires polygon or line geometry.
+Default \code{TRUE}.}
 
 \item{nsim_moran}{Integer. Permutations for the global Moran's I test.
 Default \code{999}.}
 
 \item{clusters}{Logical. Run the cluster test (\code{\link[=sppt_clusters]{sppt_clusters()}}) and
-outline clusters beyond chance on the p-value map. Requires polygon
-geometry. Default \code{TRUE}.}
+outline clusters beyond chance on the p-value map. Requires polygon or
+line geometry. Default \code{TRUE}.}
 
 \item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: when flagged
 units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
@@ -329,8 +329,8 @@ produces on the same map (\code{\link[=sppt_clusters]{sppt_clusters()}}). Units 
 chance are marked in column \code{cluster_id} and outlined on the p-value map.
 At fine scales, where unit-level power is low and many flags are false
 positives, these clusters are the result to read: chance rarely produces
-large clusters of false positives. The cluster test needs polygon
-geometry.
+large clusters of false positives. The cluster test needs polygon or
+line geometry (for street segments, segments that touch are neighbours).
 
 \strong{Multiple testing.} No correction is applied by default. Simulation
 evidence shows that corrections applied to exact p-values control the

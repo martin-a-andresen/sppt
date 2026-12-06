@@ -73,8 +73,8 @@
   count is binomial with probability 1/2 under equal expected counts.
 * Crime concentration, rebuilt around one set of random allocations:
   * `sppt_concentration()` now reports, for each count column and layer,
-    the Gini and generalised Gini, 50-X, 25-X and 5-X (Hipp and Kim 2017)
-    with their generalised forms, and the rank envelope (`rank = TRUE`:
+    the Gini and generalized Gini, 50-X, 25-X and 5-X (Hipp and Kim 2017)
+    with their generalized forms, and the rank envelope (`rank = TRUE`:
     the percentages of units above, below and within the envelope and of
     events above it), each with its expected value under random
     allocation, the 2.5th and 97.5th percentiles, a marginal value (the
@@ -86,7 +86,7 @@
     departure from random (a more even pattern), not concentration, as is
     common for areas weighted by land area. Several count
     columns and layers (a named list) give a table for each combination,
-    with footnoted sources. The regular and generalised Lorenz curves are
+    with footnoted sources. The regular and generalized Lorenz curves are
     drawn and stored. Allocation is in proportion to exposure by default.
   * `sppt_gini_local()` (formerly `sppt_gini_test()`) allocates in
     proportion to exposure by default; `random_by = "units"` reproduces
@@ -96,6 +96,23 @@
     p-value (one- or two-sided with `alternative`), an optional multiple
     testing correction (`R = "auto"` rises to match it) and a map of the
     nests, outlining those more and less concentrated than random.
+
+* Rank envelope rows: "Events in excess of envelope" (renamed from "Events
+  above rank envelope"; the excess over the upper bounds) and a new row,
+  "Events in units above envelope" (all events in those units). Their
+  expected values and p-values come from a second set of allocations, so
+  that no allocation is tested against an envelope it helped to build.
+  The table prints events per unit for each block, marks p-values at
+  their smallest attainable value with `<=`, and lists the references
+  cited in its notes. "Generalized" is spelled with a z throughout.
+* New dataset `vancouver_seg`: the burglary counts of `vancouver_ct` and
+  `vancouver_da` on 14,188 street segments, with each segment's
+  dissemination area and census tract, for concentration analysis at the
+  scale where it is usually done and for nesting segments in tracts.
+* Line layers such as street segments: the arrangement and cluster tests of
+  `sppt()` and `sppt_longitudinal()` now treat segments that touch as
+  neighbours (they needed polygons before), and all maps draw line layers
+  by colour.
 
 ## Removed
 
@@ -139,19 +156,19 @@
 ## New features
 
 * Crime concentration functions:
-  * `sppt_gini()`: the Gini and generalised Gini coefficients (Bernasco and
+  * `sppt_gini()`: the Gini and generalized Gini coefficients (Bernasco and
     Steenbeek 2017), unbiased by default as in lorenzgini, with a bootstrap
     interval;
     written from the formulas of the lorenzgini package, whose documented
     values it reproduces.
   * `sppt_lorenz()`: the Lorenz curve, with the constrained line of
     equality when there are fewer events than units.
-  * `sppt_concentration()`: Gini, generalised Gini and the share of units
-    holding 50 and 25 per cent of events (Weisburd 2015), also generalised
+  * `sppt_concentration()`: Gini, generalized Gini and the share of units
+    holding 50 and 25 per cent of events (Weisburd 2015), also generalized
     (Andresen and Weisburd 2026). The unit that crosses the share is
     counted.
-  * `sppt_gini_test()`: the generalised Gini against random allocation,
-    with the expected value, envelope, marginal generalised Gini, marginal
+  * `sppt_gini_test()`: the generalized Gini against random allocation,
+    with the expected value, envelope, marginal generalized Gini, marginal
     crime concentration (Chalfin et al. 2021), and the local envelope with
     its dissimilarity, concentration and dispersion indices (Gao and
     Andresen 2025). Every unit has equal probability by default, as in the

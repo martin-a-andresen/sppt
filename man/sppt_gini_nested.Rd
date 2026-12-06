@@ -62,7 +62,7 @@ allocations for each nest, at least 19.}
 
 \item{level}{Width of the envelopes. Default 0.95.}
 
-\item{unbiased}{Logical. Unbiased generalised Gini (see \code{\link[=sppt_gini]{sppt_gini()}})?
+\item{unbiased}{Logical. Unbiased generalized Gini (see \code{\link[=sppt_gini]{sppt_gini()}})?
 Default \code{TRUE}.}
 
 \item{min_events, min_units}{Minimum events and lower-level units for a
@@ -120,7 +120,7 @@ units) in grey.
 The concentration of events among the lower-level units inside each
 higher-level unit, such as street segments within census tracts or
 addresses within street segments: the nested Gini coefficients of
-O'Brien (2019). Each nest's generalised Gini is compared with its own
+O'Brien (2019). Each nest's generalized Gini is compared with its own
 random allocation, so that a nest with few events is not read as highly
 concentrated just because a handful of events can only fall in a handful
 of units. Each nest gets an expected Gini, an envelope, a marginal Gini
@@ -131,7 +131,7 @@ nests can be mapped.
 \strong{Within each nest.} The nest's events are allocated at random to its
 lower-level units \code{R} times (a multinomial allocation of the nest's
 total), by default in proportion to exposure (area for polygons, length
-for lines), and the generalised Gini (Bernasco and Steenbeek 2017) is
+for lines), and the generalized Gini (Bernasco and Steenbeek 2017) is
 computed for each allocation. The expected Gini is their median, the
 envelope their central \code{level} share, the marginal Gini the observed
 minus the expected value. With \code{alternative = "greater"} (default) the
@@ -155,7 +155,7 @@ under a correction so that the most significant nest can survive it:
 99,999. Two-sided, the smallest p-value is \eqn{2/(R + 1)}, so \code{R} is
 doubled.
 
-\strong{City-wide.} For comparison, the generalised Gini of all lower-level
+\strong{City-wide.} For comparison, the generalized Gini of all lower-level
 units is tested against random allocation over the whole layer (at most
 999 allocations).
 
@@ -165,6 +165,12 @@ the nest's total is held fixed, as in the rest of the package.
 }
 \examples{
 \donttest{
+# Street segments nested in census tracts (column ct of vancouver_seg)
+ct <- vancouver_ct
+ct$ct <- ct$id
+ng <- sppt_gini_nested(vancouver_seg, "BNEC2021", nest_col = "ct",
+                       nest_data = ct, seed = 1)
+
 # Dissemination areas nested in census tracts, each assigned to the
 # tract containing its centroid
 da <- vancouver_da
@@ -172,10 +178,8 @@ cen <- suppressWarnings(sf::st_centroid(sf::st_geometry(da)))
 hit <- sf::st_intersects(cen, vancouver_ct)
 da$ct <- vancouver_ct$id[vapply(hit, function(h) h[1L], 1L)]
 da <- da[!is.na(da$ct), ]
-ct <- vancouver_ct
-ct$ct <- ct$id
-ng <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", nest_data = ct,
-                       seed = 1)
+ng_da <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", nest_data = ct,
+                          seed = 1)
 }
 }
 \references{

@@ -86,7 +86,8 @@ below) and outlines the clusters beyond chance on its p-value map.
 }
 \details{
 \strong{Cluster rules.} Under \code{rule = "contiguous"} flagged units join a
-cluster only if they share a border or a corner (queen contiguity). Under
+cluster only if they share a border or a corner (queen contiguity), or,
+for lines such as street segments, if they touch (at an intersection). Under
 \code{rule = "one_gap"} they also join across a single intervening unit of any
 kind, which suits fine units, where real spatial processes rarely produce
 solid blocks. One-gap clusters are larger, so their ceilings are higher.
