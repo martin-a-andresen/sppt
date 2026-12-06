@@ -1532,8 +1532,8 @@ first_last_compare <- function(cnt_first, cnt_last, p_last, alpha, tau,
   cl <- NULL
   cl_note <- NULL
   if (!is.null(geom) && n_el > 0 && ok) {
-    if (!is_polygon_layer(geom)) {
-      cl_note <- "not computed: the cluster test needs polygon geometry"
+    if (!has_contiguity(geom)) {
+      cl_note <- "not computed: the cluster test needs polygon or line geometry"
     } else {
       cl <- tryCatch(
         cluster_test(geom, dir, alpha, rule = cluster_rule,

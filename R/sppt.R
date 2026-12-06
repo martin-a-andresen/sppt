@@ -120,8 +120,8 @@
 #' chance are marked in column `cluster_id` and outlined on the p-value map.
 #' At fine scales, where unit-level power is low and many flags are false
 #' positives, these clusters are the result to read: chance rarely produces
-#' large clusters of false positives. The cluster test needs polygon
-#' geometry.
+#' large clusters of false positives. The cluster test needs polygon or
+#' line geometry (for street segments, segments that touch are neighbours).
 #'
 #' **Multiple testing.** No correction is applied by default. Simulation
 #' evidence shows that corrections applied to exact p-values control the
@@ -199,13 +199,13 @@
 #'   test on the robust S index. Separate from `alpha`, which governs the
 #'   flagging of individual units. Default `0.05`.
 #' @param arrangement Logical. Run the arrangement test (global Moran's I on
-#'   the signed evidence surface). Requires polygon geometry. Default
-#'   `TRUE`.
+#'   the signed evidence surface). Requires polygon or line geometry.
+#'   Default `TRUE`.
 #' @param nsim_moran Integer. Permutations for the global Moran's I test.
 #'   Default `999`.
 #' @param clusters Logical. Run the cluster test ([sppt_clusters()]) and
-#'   outline clusters beyond chance on the p-value map. Requires polygon
-#'   geometry. Default `TRUE`.
+#'   outline clusters beyond chance on the p-value map. Requires polygon or
+#'   line geometry. Default `TRUE`.
 #' @param cluster_rule `"one_gap"` (default) or `"contiguous"`: when flagged
 #'   units join a cluster (see [sppt_clusters()]).
 #' @param cluster_nsim Integer. Null draws for the cluster test. Default
@@ -880,8 +880,8 @@ sppt <- function(data,
   cl_note  <- NULL
   if (isTRUE(clusters) && calculate_pvalues && valid_bootstrap &&
       n_eligible > 0L) {
-    if (!is_polygon_layer(data)) {
-      cl_note <- "not computed: the cluster test needs polygon geometry"
+    if (!has_contiguity(data)) {
+      cl_note <- "not computed: the cluster test needs polygon or line geometry"
     } else {
       cl_res <- tryCatch(
         cluster_test(data, sig_pv_dir, alpha, rule = cluster_rule,
@@ -1277,9 +1277,11 @@ verdict_table <- function(count_hi, arr_hi) {
 
 # Global Moran's I on the signed evidence surface.
 arrangement_test <- function(data, obs_diff, pvalue, zero_mask, nsim_moran) {
-  nb_all  <- spdep::poly2nb(data, queen = TRUE)
+  nb_all  <- unit_nb(data)
   keep    <- !zero_mask
-  nb_sub  <- subset(nb_all, keep)
+  # dropping units can split the network into pieces; zero.policy handles
+  # units left without neighbours
+  nb_sub  <- suppressWarnings(subset(nb_all, keep))
   lw      <- spdep::nb2listw(nb_sub, style = "W", zero.policy = TRUE)
   # p is bounded below by machine precision, so a few very small p-values
   # cannot dominate the surface

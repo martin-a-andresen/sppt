@@ -1,13 +1,13 @@
-# Crime concentration: the Gini and generalised Gini, Lorenz curves, 50-X,
-# 25-X and 5-X with their generalised forms, the rank envelope, all against
+# Crime concentration: the Gini and generalized Gini, Lorenz curves, 50-X,
+# 25-X and 5-X with their generalized forms, the rank envelope, all against
 # one set of random allocations (sppt_concentration()); and the local Gini
 # analysis of Gao and Andresen (2025) (sppt_gini_local()). The nested Gini
 # coefficients are in sppt_gini_nested.R.
 
-#' Gini and generalised Gini coefficient
+#' Gini and generalized Gini coefficient
 #'
 #' @description
-#' The Gini coefficient of event counts across units, and the generalised
+#' The Gini coefficient of event counts across units, and the generalized
 #' Gini of Bernasco and Steenbeek (2017) for when there are fewer events than
 #' units. The calculation follows the lorenzgini package (Steenbeek and
 #' Bernasco 2018), written here from the published formulas.
@@ -19,7 +19,7 @@
 #' All events in one unit give \eqn{G = 1 - 1/n}; the unbiased Gini
 #' multiplies by \eqn{n/(n - 1)} so that it gives 1. With fewer events than
 #' units, perfect equality is impossible (at most \eqn{N} units can have an
-#' event), and the generalised Gini rescales the Gini against that limit:
+#' event), and the generalized Gini rescales the Gini against that limit:
 #' \deqn{G' = \max(1, n/N)(G - 1) + 1,}
 #' which equals \eqn{G} when \eqn{N \ge n}. Its unbiased form multiplies by
 #' \eqn{m/(m - 1)}, \eqn{m = \min(n, N)}.
@@ -30,7 +30,7 @@
 #'
 #' @param x Non-negative counts, one per unit. Returns `NA` if any value is
 #'   missing or negative, or if there are no events.
-#' @param generalized Logical. Generalised Gini? Default `TRUE`.
+#' @param generalized Logical. Generalized Gini? Default `TRUE`.
 #' @param unbiased Logical. Unbiased form, so that all events in one unit
 #'   give exactly 1? Default `TRUE`, as in lorenzgini. Gao and Andresen
 #'   (2025) used `FALSE`; the difference is a factor of \eqn{m/(m - 1)},
@@ -163,24 +163,25 @@ units_for_share <- function(x, p, generalized = FALSE) {
 #' 2.5th and 97.5th percentiles of that random distribution, the marginal
 #' value (how far the observed value lies beyond random) and a p-value
 #' (one-sided by default). All metrics are computed from the same random allocations. The
-#' regular and generalised Lorenz curves are drawn as well.
+#' regular and generalized Lorenz curves are drawn as well.
 #'
 #' The metrics are:
-#' * the Gini coefficient and the generalised Gini of Bernasco and
+#' * the Gini coefficient and the generalized Gini of Bernasco and
 #'   Steenbeek (2017), for when there are fewer events than units
 #'   ([sppt_gini()]);
 #' * 50-X and 25-X, the percentage of units that hold 50 and 25 per cent of
-#'   the events (Weisburd 2015), and their generalised forms, which divide
+#'   the events (Weisburd 2015), and their generalized forms, which divide
 #'   by the number of units that could hold an event, \eqn{\min(n, N)}
 #'   (Andresen and Weisburd 2026);
 #' * 5-X, the percentage of events in the busiest 5 per cent of units (Hipp
-#'   and Kim 2017), and its generalised form, the busiest 5 per cent of
+#'   and Kim 2017), and its generalized form, the busiest 5 per cent of
 #'   \eqn{\min(n, N)} units;
 #' * with `rank = TRUE` (default), the rank envelope: the busiest unit is
 #'   compared with the busiest unit under random allocation, the second
 #'   with the second, and so on, giving the percentage of units above their
-#'   rank's envelope (concentrated), the percentage of events above the
-#'   envelope (the excess over the upper bounds), and the percentages of
+#'   rank's envelope (concentrated), the percentage of events in excess of
+#'   the envelope (the excess over the upper bounds), the percentage of
+#'   events in the units above the envelope, and the percentages of
 #'   units below the envelope (dispersed) and within it (random) (Andresen,
 #'   under review).
 #'
@@ -219,25 +220,32 @@ units_for_share <- function(x, p, generalized = FALSE) {
 #' **Rank envelope.** Each allocation is sorted in decreasing order, and
 #' the central `level` share of the counts at each rank is the envelope for
 #' that rank. Location plays no part, so the rank envelope asks whether the
-#' events are more concentrated than chance, not where. Its expected values
-#' and p-values compare each allocation with the same envelope. Units above
+#' events are more concentrated than chance, not where. The expected values
+#' and p-values of the envelope rows come from a second set of `R`
+#' allocations, so that no allocation is compared with an envelope that it
+#' helped to build. Units above
 #' the envelope are concentrated, units below it dispersed and units within
-#' it random. The events above the envelope are the excess of each
+#' it random. With the total fixed, units below are mostly the counterpart
+#' of concentration (units holding no events where random allocation gives
+#' them some), not separate evidence of dispersion. The events in excess of the envelope are the excess of each
 #' concentrated unit over its upper bound, as a percentage of all events;
 #' deficits below the lower bounds are not summed, because they are not
 #' bounded by the units' own counts. The rank rows keep one-sided p-values
-#' whatever `alternative` is: more units above, more events above and more
+#' whatever `alternative` is: more units above, more events in excess, more
+#' events in units above and more
 #' units below than random; the percentage within is descriptive. The
 #' detail by rank is stored in element `envelope`.
 #'
 #' Units above the envelope are concentrated only when they are the busiest
 #' units. When the random allocation is more unequal than the observed
-#' counts (with exposure weighting, one very large unit can receive more
-#' events at random than any unit holds), the busiest units fall below
-#' their envelopes and units further down sit above theirs: the pattern is
-#' more even than random, not more concentrated. When the units above the
-#' envelope have a higher median rank (are less busy) than the units below
-#' it, the printed table says so, and element `notes` holds the message.
+#' counts, the busiest units fall below their envelopes and units further
+#' down sit above theirs: the pattern is more even than random, not more
+#' concentrated. This is common for areas weighted by land area, where one
+#' very large unit can receive more events at random than any unit holds;
+#' the rank envelope is designed for street segments. When units are above
+#' the envelope but the generalized Gini is lower than expected under
+#' random allocation (a negative marginal Gini), the printed table says so,
+#' and element `notes` holds the message.
 #'
 #' @param data An `sf` object or data frame with the counts, a numeric
 #'   vector of counts, or a named list of layers, for example
@@ -259,7 +267,7 @@ units_for_share <- function(x, p, generalized = FALSE) {
 #' @param rank Logical. Add the rank envelope? Default `TRUE`.
 #' @param unbiased Logical. Unbiased Gini coefficients, so that all events
 #'   in one unit give exactly 1 (see [sppt_gini()])? Default `TRUE`.
-#' @param lorenz Logical. Draw the regular and generalised Lorenz curves?
+#' @param lorenz Logical. Draw the regular and generalized Lorenz curves?
 #'   Default `TRUE`. They are stored in element `lorenz` either way.
 #' @param group_col Optional unit identifier column, carried into the rank
 #'   envelope detail.
@@ -318,15 +326,17 @@ units_for_share <- function(x, p, generalized = FALSE) {
 #'
 #' @examples
 #' \donttest{
-#' cc <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"),
+#' # Street segments, allocated in proportion to length
+#' cc <- sppt_concentration(vancouver_seg, c("BNER2021", "BNEC2021"),
 #'                          seed = 1)
 #' as.data.frame(cc)
 #' plot(cc, "envelope", variable = "BNEC2021")
 #'
-#' # Two scales at once
-#' sppt_concentration(list("Census tracts" = vancouver_ct,
-#'                         "Dissemination areas" = vancouver_da),
-#'                    "BNER2021", lorenz = FALSE, seed = 1)
+#' # Three scales at once
+#' sppt_concentration(list("Street segments" = vancouver_seg,
+#'                         "Dissemination areas" = vancouver_da,
+#'                         "Census tracts" = vancouver_ct),
+#'                    "BNEC2021", lorenz = FALSE, seed = 1)
 #' }
 #' @seealso [sppt_gini_local()], [sppt_gini_nested()], [sppt_gini()],
 #'   [sppt_lorenz()]
@@ -382,17 +392,21 @@ sppt_concentration <- function(data, count_col = NULL, random_by = "exposure",
       sim <- sorted_metrics(S, n, N, unbiased)
       key <- paste(ly, nm, sep = "\r")
       if (rank) {
-        rk <- rank_envelope(S, xs, n, N, level)
+        rk <- rank_envelope(S, xs, n, N, level,
+                            S0 = sorted_draws(N, w, R, keep))
         obs <- c(obs, rk$obs)
         sim <- c(sim, rk$sim)
         env[[key]] <- data.frame(
           layer = ly, variable = nm, unit = ids[order(x, decreasing = TRUE)],
           rank = seq_len(n), actual = xs, lower = rk$lower,
           upper = rk$upper, excess = rk$excess, class = rk$class)
-        if (!is.null(rk$note)) notes[[key]] <- rk$note
       }
       rows[[key]] <- metric_rows(ly, nm, n, N, obs, sim, level, R,
                                  alternative)
+      if (rank) {
+        nt <- rank_note(rows[[key]])
+        if (!is.null(nt)) notes[[key]] <- nt
+      }
       plots[[paste0(nm, " (", ly, ")")]] <-
         lorenz_pair(x, title = paste0(nm, ", ", ly))
     }
@@ -488,7 +502,7 @@ sorted_metrics <- function(S, n, N, unbiased) {
 
 # Rank envelope from sorted allocations S (top rows) and the sorted
 # observed counts xs (all n ranks).
-rank_envelope <- function(S, xs, n, N, level) {
+rank_envelope <- function(S, xs, n, N, level, S0 = S) {
   k <- nrow(S)
   lo_p <- (1 - level) / 2
   q <- function(p) c(apply(S, 1L, stats::quantile, probs = p, names = FALSE),
@@ -499,35 +513,46 @@ rank_envelope <- function(S, xs, n, N, level) {
   lo_k <- lower[seq_len(k)]
   above <- xs > upper
   below <- xs < lower
-  sim_above <- 100 * colSums(S > up_k) / n
-  sim_below <- 100 * colSums(S < lo_k) / n
-  # Units above are concentrated only if they are the busiest units
-  note <- NULL
-  if (any(above) && any(below)) {
-    ma <- stats::median(which(above))
-    mb <- stats::median(which(below))
-    if (ma > mb)
-      note <- sprintf(paste(
-        "The units above the rank envelope are less busy than the units",
-        "below it (median rank %s against %s): the busiest units hold fewer",
-        "events than random allocation gives the busiest units, and units",
-        "further down hold more. The pattern is more even than random at",
-        "the top, so read units above the envelope here as a departure from",
-        "random, not as concentration."),
-        format(ma, big.mark = ","), format(mb, big.mark = ","))
-  }
+  # The null distribution of each rank row comes from allocations S0 that
+  # did not build the envelope, so that no allocation is tested against an
+  # envelope it helped to make.
+  k0 <- nrow(S0)
+  up0 <- c(up_k, rep(0, max(0L, k0 - k)))[seq_len(k0)]
+  lo0 <- c(lo_k, rep(0, max(0L, k0 - k)))[seq_len(k0)]
+  sim_above <- 100 * colSums(S0 > up0) / n
+  sim_below <- 100 * colSums(S0 < lo0) / n
   list(lower = lower, upper = upper,
        excess = ifelse(above, xs - upper, ifelse(below, xs - lower, 0)),
        class = ifelse(above, "above", ifelse(below, "below", "within")),
-       note = note,
        obs = list(rank_units = 100 * sum(above) / n,
                   rank_events = 100 * sum(pmax(xs - upper, 0)) / N,
+                  rank_events_in = 100 * sum(xs[above]) / N,
                   rank_below = 100 * sum(below) / n,
                   rank_within = 100 * sum(!above & !below) / n),
        sim = list(rank_units = sim_above,
-                  rank_events = 100 * colSums(pmax(S - up_k, 0)) / N,
+                  rank_events = 100 * colSums(pmax(S0 - up0, 0)) / N,
+                  rank_events_in = 100 * colSums(S0 * (S0 > up0)) / N,
                   rank_below = sim_below,
                   rank_within = 100 - sim_above - sim_below))
+}
+
+# Units above the rank envelope are concentrated only if they are the
+# busiest units. When the generalized Gini says the counts are less
+# concentrated than random allocation, units above the envelope are a
+# departure from random (a more even pattern), so the table says so.
+rank_note <- function(t) {
+  above <- t$observed[t$metric == "Units above rank envelope (%)"]
+  mg <- t$marginal[t$metric == "Generalized Gini"]
+  if (!length(above) || !length(mg) || is.na(mg) || above <= 0 || mg >= 0)
+    return(NULL)
+  sprintf(paste(
+    "%.2f%% of units are above the rank envelope, but the generalized Gini",
+    "is lower than under random allocation (marginal Gini %.4f): the",
+    "pattern is more even than random. The units above are not the busiest",
+    "places but units holding more events than random allocation gives",
+    "units of their rank, so read them as a departure from random, not as",
+    "concentration. This is common for areas weighted by land area; the",
+    "rank envelope is designed for street segments."), above, mg)
 }
 
 # Metric labels, the direction of concentration (+1: larger is more
@@ -537,28 +562,32 @@ rank_envelope <- function(S, xs, n, N, level) {
 concentration_metric_info <- function() {
   data.frame(
     key = c("gini", "gini_gen", "x50", "x25", "x50_gen", "x25_gen", "x5",
-            "x5_gen", "rank_units", "rank_events", "rank_below",
-            "rank_within"),
-    metric = c("Gini", "Generalised Gini", "50-X (% of units)",
-               "25-X (% of units)", "Generalised 50-X", "Generalised 25-X",
-               "5-X (% of events)", "Generalised 5-X",
+            "x5_gen", "rank_units", "rank_events", "rank_events_in",
+            "rank_below", "rank_within"),
+    metric = c("Gini", "Generalized Gini", "50-X (% of units)",
+               "25-X (% of units)", "Generalized 50-X", "Generalized 25-X",
+               "5-X (% of events)", "Generalized 5-X",
                "Units above rank envelope (%)",
-               "Events above rank envelope (%)",
+               "Events in excess of envelope (%)",
+               "Events in units above envelope (%)",
                "Units below rank envelope (%)",
                "Units within rank envelope (%)"),
-    direction = c(1, 1, -1, -1, -1, -1, 1, 1, 1, 1, NA, NA),
-    test = c(rep(NA, 8), "greater", "greater", "greater", "none"),
+    direction = c(1, 1, -1, -1, -1, -1, 1, 1, 1, 1, 1, NA, NA),
+    test = c(rep(NA, 8), "greater", "greater", "greater", "greater",
+             "none"),
     source = c("Gini (1912)", "Bernasco and Steenbeek (2017)",
                "Weisburd (2015)", "Weisburd (2015)",
                "Andresen and Weisburd (2026)", "Andresen and Weisburd (2026)",
                "Hipp and Kim (2017)",
                "Hipp and Kim (2017); Andresen and Weisburd (2026)",
-               rep("Andresen (under review)", 4)),
+               rep("Andresen (under review)", 5)),
     stringsAsFactors = FALSE)
 }
 
 concentration_sources <- function() c(
-  "Gini (1912)" = "Gini, C. (1912). Variabilita e mutabilita.",
+  "Gini (1912)" = if (isTRUE(l10n_info()[["UTF-8"]]))
+    "Gini, C. (1912). Variabilit\u00e0 e mutabilit\u00e0." else
+    "Gini, C. (1912). Variabilita e mutabilita.",
   "Bernasco and Steenbeek (2017)" = paste(
     "Bernasco, W. and Steenbeek, W. (2017). More places than crimes.",
     "Journal of Quantitative Criminology, 33(3), 451-467."),
@@ -572,12 +601,20 @@ concentration_sources <- function() c(
   "Hipp and Kim (2017)" = paste(
     "Hipp, J.R. and Kim, Y.-A. (2017). Measuring crime concentration",
     "across cities of varying sizes. Journal of Quantitative Criminology,",
-    "33, 595-632."),
+    "33(3), 595-632."),
   "Hipp and Kim (2017); Andresen and Weisburd (2026)" = paste(
-    "Hipp and Kim (2017), generalised as in Andresen and Weisburd (2026)."),
+    "Hipp and Kim (2017), generalized as in Andresen and Weisburd (2026)."),
   "Andresen (under review)" = paste(
     "Andresen, M.A. (under review). European Journal on Criminal Policy",
-    "and Research."))
+    "and Research."),
+  "Gao and Andresen (2025)" = paste(
+    "Gao, Y. and Andresen, M.A. (2025). Generalized Gini coefficient, its",
+    "statistical significance, and the local areas driving the global",
+    "result. Journal of Criminal Justice, 101, 102524."),
+  "Chalfin et al. (2021)" = paste(
+    "Chalfin, A., Kaplan, J. and Cuellar, M. (2021). Measuring marginal",
+    "crime concentration: A new solution to an old problem. Journal of",
+    "Research in Crime and Delinquency, 58(4), 467-504."))
 
 # One row per metric for a layer and count column.
 metric_rows <- function(ly, nm, n, N, obs, sim, level, R,
@@ -604,7 +641,7 @@ metric_rows <- function(ly, nm, n, N, obs, sim, level, R,
   }))
 }
 
-# The regular and generalised Lorenz curves side by side. The generalised
+# The regular and generalized Lorenz curves side by side. The generalized
 # curve keeps the N busiest units when there are fewer events than units
 # (Bernasco and Steenbeek 2017), so that the constrained line of equality
 # is the diagonal; otherwise the two are the same.
@@ -615,7 +652,7 @@ lorenz_pair <- function(x, title = NULL) {
   curve <- function(v, lab) data.frame(
     panel = lab, units = c(0, seq_along(v) / length(v)),
     events = c(0, cumsum(v) / N))
-  labs <- c("Lorenz curve", "Generalised Lorenz curve")
+  labs <- c("Lorenz curve", "Generalized Lorenz curve")
   d <- rbind(curve(xs, labs[1L]),
              curve(if (N < n) xs[seq_len(N)] else xs, labs[2L]))
   d$panel <- factor(d$panel, levels = labs)
@@ -654,8 +691,12 @@ lorenz_pair <- function(x, title = NULL) {
 #' @export
 print.sppt_concentration <- function(x, ...) {
   tab <- x$table
-  src <- unique(tab$source)
+  # sources of the table rows, then the two cited in the notes
+  src <- unique(c(tab$source, "Gao and Andresen (2025)",
+                  "Chalfin et al. (2021)"))
+  src <- src[src %in% names(x$sources)]
   note <- stats::setNames(seq_along(src), src)
+  ref <- function(k) paste0("[", note[[k]], "]")
   lo <- sprintf("%.1f%%", 50 * (1 - x$level))
   hi <- sprintf("%.1f%%", 100 - 50 * (1 - x$level))
   num <- function(v, gini_row) {
@@ -663,12 +704,20 @@ print.sppt_concentration <- function(x, ...) {
     out <- sub("^-(0\\.0+)$", "\\1", out)
     ifelse(is.na(v), "-", out)
   }
+  # a p-value at its smallest attainable value, 1/(R + 1) one-sided or
+  # 2/(R + 1) two-sided, is shown as "<=": it would be smaller with more
+  # allocations
+  pfmt <- function(p, test) {
+    p_min <- ifelse(test %in% "two.sided", 2, 1) / (x$R + 1)
+    ifelse(is.na(p), "-",
+           ifelse(p <= p_min + 1e-12, paste0("<=", sprintf("%.3f", p)),
+                  sprintf("%.3f", p)))
+  }
   cells <- function(t) {
     g <- grepl("Gini", t$metric)
     cbind(paste0(t$metric, " [", note[t$source], "]"), num(t$observed, g),
           num(t$expected, g), num(t$lower, g), num(t$upper, g),
-          num(t$marginal, g),
-          ifelse(is.na(t$p_value), "-", sprintf("%.3f", t$p_value)))
+          num(t$marginal, g), pfmt(t$p_value, t$test))
   }
   alt <- if (is.null(x$alternative)) "greater" else x$alternative
   head <- c("Metric", "Observed", "Expected", lo, hi, "Marginal", "p")
@@ -691,9 +740,11 @@ print.sppt_concentration <- function(x, ...) {
   for (key in unique(paste(tab$layer, tab$variable, sep = "\r"))) {
     t <- tab[paste(tab$layer, tab$variable, sep = "\r") == key, ]
     cat(rl("-"))
-    cat(sprintf("  %s, %s (%s units, %s events)\n\n", t$variable[1L],
-                t$layer[1L], format(t$n_units[1L], big.mark = ","),
-                format(t$n_events[1L], big.mark = ",")))
+    cat(sprintf("  %s, %s (%s units, %s events, %s per unit)\n\n",
+                t$variable[1L], t$layer[1L],
+                format(t$n_units[1L], big.mark = ","),
+                format(t$n_events[1L], big.mark = ","),
+                format(signif(t$n_events[1L] / t$n_units[1L], 3))))
     m <- cells(t)
     fmt_row <- function(v) paste0("  ", pad_cells(v, w), "\n")
     cat(fmt_row(head))
@@ -715,13 +766,20 @@ print.sppt_concentration <- function(x, ...) {
                       "(at most 1)."))
   wrap(paste(
     "Expected: median of the random allocations. Marginal: positive when",
-    "more concentrated than random (the marginal Gini of Gao and Andresen",
-    "2025 for the Gini rows; the marginal concentration of Chalfin et al.",
-    "2021 for 50-X).", p_text))
-  if (any(grepl("rank envelope", tab$metric)))
-    wrap(paste("Rank envelope rows: p one-sided (more units above, more",
-               "events above, more units below than random); units within",
-               "are descriptive."))
+    "more concentrated than random (the marginal Gini", ref("Gao and Andresen (2025)"),
+    "for the Gini rows; the marginal concentration", ref("Chalfin et al. (2021)"),
+    "for 50-X).", p_text, "<= marks the smallest p-value attainable with",
+    x$R, "allocations."))
+  if (any(grepl("envelope", tab$metric)))
+    wrap(paste(
+      "Envelope rows: p one-sided (more than random); units within are",
+      "descriptive. Their expected values and p-values come from a second",
+      "set of allocations, not those that built the envelope. Units below",
+      "the envelope are mostly the counterpart of concentration: with the",
+      "total fixed, units that hold no events where random allocation gives",
+      "them some fall below it. They are not separate evidence of",
+      "dispersion. The envelope rows are informative when events per unit",
+      "are low, as at street segments."))
   for (s in src)
     cat(paste0(strwrap(paste0("[", note[[s]], "] ", x$sources[[s]]),
                        width = width, indent = 2L, exdent = 6L), "\n"),
@@ -918,13 +976,13 @@ concentration_weights <- function(data, random_by, n) {
 #'
 #' **Global.** The events are allocated at random to the units `R` times
 #' (a multinomial allocation of the observed total, by default in
-#' proportion to exposure), and the generalised Gini is computed for each
+#' proportion to exposure), and the generalized Gini is computed for each
 #' allocation. The expected value is their median, as in the published
 #' code. The p-value follows `alternative` (see [sppt_concentration()]),
 #' and the observed Gini is significant when it is at most \eqn{1 - }
 #' `level`; two-sided, this is the published test, the observed Gini
 #' outside the central `level` share of the allocations. The
-#' marginal generalised Gini is the observed minus the expected value,
+#' marginal generalized Gini is the observed minus the expected value,
 #' \eqn{\Delta G' = G' - E(G')}. The same allocations give the marginal
 #' crime concentration of Chalfin, Kaplan and Cuellar (2021),
 #' \eqn{\Delta cc = E(cc) - cc}, where \eqn{cc} is the percentage of units
@@ -961,7 +1019,7 @@ concentration_weights <- function(data, random_by, n) {
 #' @param alternative `"greater"` (default: more concentrated than random),
 #'   `"less"` or `"two.sided"`, for the global test. `"two.sided"` at
 #'   `level = 0.95` matches the envelope test of Gao and Andresen (2025).
-#' @param unbiased Logical. Unbiased generalised Gini (see [sppt_gini()])?
+#' @param unbiased Logical. Unbiased generalized Gini (see [sppt_gini()])?
 #'   Default `TRUE`; Gao and Andresen (2025) used `FALSE`.
 #' @param seed Optional random seed.
 #' @param verbose Logical. Print the report? Default `TRUE`.
@@ -970,7 +1028,7 @@ concentration_weights <- function(data, random_by, n) {
 #'   (expected count), `X_lower` and `X_upper` (the unit's envelope) and
 #'   `X_local` (1 above, -1 below, 0 inside), and class `sppt_gini_local`.
 #'   Attribute `"gini_local"` holds one row per count column: `variable`,
-#'   `n_units`, `n_events`, `gini` (observed generalised Gini), `expected`,
+#'   `n_units`, `n_events`, `gini` (observed generalized Gini), `expected`,
 #'   `lower`, `upper`, `marginal_gini`, `significant`, `p_value` (for
 #'   `alternative`, \eqn{(1 + r)/(R + 1)}),
 #'   `pct_units_50`, `pct_units_50_random`, `marginal_concentration`,
@@ -988,8 +1046,8 @@ concentration_weights <- function(data, random_by, n) {
 #'
 #' @examples
 #' \donttest{
-#' g <- sppt_gini_local(vancouver_ct, "BNER2021", seed = 1)
-#' plot(g, "BNER2021")
+#' g <- sppt_gini_local(vancouver_seg, "BNEC2021", seed = 1)
+#' plot(g, "BNEC2021")
 #'
 #' # As published in Gao and Andresen (2025)
 #' g0 <- sppt_gini_local(vancouver_ct, "BNER2021", random_by = "units",
@@ -1084,7 +1142,7 @@ print.sppt_gini_local <- function(x, ...) {
                                         format(r$n_events, big.mark = ","),
                                         r$n_units)))
     cat(field_lines("Gini", sprintf(
-      "%.4f (generalised%s); expected under random %.4f, %g%% envelope %.4f to %.4f",
+      "%.4f (generalized%s); expected under random %.4f, %g%% envelope %.4f to %.4f",
       r$gini, if (meta$unbiased) ", unbiased" else "", r$expected,
       100 * meta$level, r$lower, r$upper)))
     cat(field_lines("Marginal Gini", sprintf(
@@ -1124,10 +1182,10 @@ plot.sppt_gini_local <- function(x, which = NULL, title = FALSE,
                 labels = c("Actual > random", "Actual < random",
                            "Not significant"))
   d <- sf::st_as_sf(data.frame(local = loc, geometry = sf::st_geometry(x)))
+  u <- unit_draw(is_line_layer(d))
   p <- ggplot2::ggplot(d) +
-    ggplot2::geom_sf(ggplot2::aes(fill = .data$local), colour = "grey50",
-                     linewidth = 0.1) +
-    ggplot2::scale_fill_manual(
+    u$layer(d, "local", "grey50", 0.1) +
+    u$manual(
       values = c("Actual > random" = "#d7301f",
                  "Actual < random" = "#6baed6",
                  "Not significant" = "white"),

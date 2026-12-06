@@ -145,9 +145,9 @@ indistinguishable from that random allocation.
 The package also measures how concentrated one pattern is. Concentration
 can arise by chance, above all when there are few events per unit, so
 `sppt_concentration()` reports each metric against random allocations of the
-same events: the Gini and generalised Gini, 50-X and 25-X (the share of units
+same events: the Gini and generalized Gini, 50-X and 25-X (the share of units
 holding 50 and 25 per cent of the events), 5-X (the share of events in the
-busiest 5 per cent of units), the generalised forms of each, and the rank
+busiest 5 per cent of units), the generalized forms of each, and the rank
 envelope. Each metric gets its expected value, the 2.5th and 97.5th
 percentiles, a marginal value (positive when more concentrated than random)
 and a p-value, one-sided by default (`alternative = "two.sided"` tests for
@@ -156,18 +156,30 @@ polygons, or length for lines such as street segments, as in `sppt()`;
 `random_by` can change that, for example to a population column. Several
 count columns and several spatial scales can be given at once.
 
+Crime concentration is usually measured at street segments, and
+`vancouver_seg` holds the same burglary counts on 14,188 Vancouver street
+segments:
+
 ```{r concentration}
-cc <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"),
+cc <- sppt_concentration(vancouver_seg, c("BNER2021", "BNEC2021"),
                          lorenz = FALSE, seed = 1)
 ```
 
+At larger areal units the rank envelope can mislead: when area makes random
+allocation more unequal than the observed counts, units further down the
+ranking sit above the envelope although the pattern is more even than random.
+The printed table then carries a note.
+
 `sppt_gini_local()` finds the units holding more or fewer events than random
 (Gao and Andresen 2025), and `sppt_gini_nested()` measures concentration within
-each higher-level unit, such as dissemination areas within census tracts, each
+each higher-level unit, such as street segments within census tracts, each
 against its own random allocation (O'Brien 2019), with a map of the nests.
 
-```{r gini-local}
-g <- sppt_gini_local(vancouver_ct, "BNEC2021", R = 499, seed = 1)
+```{r gini-nested, fig.width = 6, fig.height = 6}
+ct <- vancouver_ct
+ct$ct <- ct$id
+ng <- sppt_gini_nested(vancouver_seg, "BNEC2021", nest_col = "ct",
+                       nest_data = ct, seed = 1)
 ```
 
 ## Counts rather than shares

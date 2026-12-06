@@ -2,7 +2,7 @@
 % Please edit documentation in R/concentration.R
 \name{sppt_gini}
 \alias{sppt_gini}
-\title{Gini and generalised Gini coefficient}
+\title{Gini and generalized Gini coefficient}
 \usage{
 sppt_gini(
   x,
@@ -17,7 +17,7 @@ sppt_gini(
 \item{x}{Non-negative counts, one per unit. Returns \code{NA} if any value is
 missing or negative, or if there are no events.}
 
-\item{generalized}{Logical. Generalised Gini? Default \code{TRUE}.}
+\item{generalized}{Logical. Generalized Gini? Default \code{TRUE}.}
 
 \item{unbiased}{Logical. Unbiased form, so that all events in one unit
 give exactly 1? Default \code{TRUE}, as in lorenzgini. Gao and Andresen
@@ -38,7 +38,7 @@ The coefficient, or with \code{conf.level} a named vector \code{gini},
 \code{lwr.ci}, \code{upr.ci}.
 }
 \description{
-The Gini coefficient of event counts across units, and the generalised
+The Gini coefficient of event counts across units, and the generalized
 Gini of Bernasco and Steenbeek (2017) for when there are fewer events than
 units. The calculation follows the lorenzgini package (Steenbeek and
 Bernasco 2018), written here from the published formulas.
@@ -50,7 +50,7 @@ With counts \eqn{x_{(1)} \le \dots \le x_{(n)}} over \eqn{n} units and
 All events in one unit give \eqn{G = 1 - 1/n}; the unbiased Gini
 multiplies by \eqn{n/(n - 1)} so that it gives 1. With fewer events than
 units, perfect equality is impossible (at most \eqn{N} units can have an
-event), and the generalised Gini rescales the Gini against that limit:
+event), and the generalized Gini rescales the Gini against that limit:
 \deqn{G' = \max(1, n/N)(G - 1) + 1,}
 which equals \eqn{G} when \eqn{N \ge n}. Its unbiased form multiplies by
 \eqn{m/(m - 1)}, \eqn{m = \min(n, N)}.

@@ -56,11 +56,12 @@ test_that("sppt_concentration metrics match their definitions", {
   cc <- sppt_concentration(y, R = 99, seed = 1, verbose = FALSE,
                            lorenz = FALSE)
   t <- cc$table
-  expect_equal(t$metric, c("Gini", "Generalised Gini", "50-X (% of units)",
-                           "25-X (% of units)", "Generalised 50-X",
-                           "Generalised 25-X", "5-X (% of events)",
-                           "Generalised 5-X", "Units above rank envelope (%)",
-                           "Events above rank envelope (%)",
+  expect_equal(t$metric, c("Gini", "Generalized Gini", "50-X (% of units)",
+                           "25-X (% of units)", "Generalized 50-X",
+                           "Generalized 25-X", "5-X (% of events)",
+                           "Generalized 5-X", "Units above rank envelope (%)",
+                           "Events in excess of envelope (%)",
+                           "Events in units above envelope (%)",
                            "Units below rank envelope (%)",
                            "Units within rank envelope (%)"))
   expect_equal(t$observed[1:8], c(
@@ -96,7 +97,7 @@ test_that("random benchmark, marginal values and p-values", {
   g_sim <- apply(d, 2L, sppt_gini, generalized = TRUE)
   x50_sim <- apply(d, 2L, x50_ref, p = 0.5)
   x5_sim <- apply(d, 2L, x5_ref)
-  g <- t[t$metric == "Generalised Gini", ]
+  g <- t[t$metric == "Generalized Gini", ]
   expect_equal(g$expected, stats::median(g_sim))
   expect_equal(c(g$lower, g$upper),
                unname(stats::quantile(g_sim, c(0.025, 0.975))))
@@ -137,24 +138,31 @@ test_that("alternative gives one- and two-sided p-values", {
   expect_true(all(tl$p_value[1:8] == 1 / 200))
   expect_true(all(t2$p_value[1:8] == 2 / 200))
   # rank rows do not follow alternative
-  rk <- grepl("rank envelope", tg$metric)
+  rk <- grepl("envelope", tg$metric)
   expect_equal(tg$p_value[rk], t2$p_value[rk])
   expect_equal(unique(t2$test[!rk]), "two.sided")
   expect_error(sppt_concentration(x, alternative = "both", verbose = FALSE),
                "alternative")
 })
 
-test_that("the rank envelope says when units above are not the busiest", {
+test_that("the rank envelope notes units above when the Gini says less concentrated", {
   cc <- sppt_concentration(vancouver_da, c("BNER2003", "BNEC2003"), R = 199,
                            seed = 1, verbose = FALSE, lorenz = FALSE)
   key_r <- paste("vancouver_da", "BNER2003", sep = "\r")
   key_c <- paste("vancouver_da", "BNEC2003", sep = "\r")
   expect_match(cc$notes[[key_r]], "departure from random")
   expect_null(cc$notes[[key_c]])
-  e <- cc$envelope[cc$envelope$variable == "BNER2003", ]
-  expect_true(stats::median(which(e$class == "above")) >
-                stats::median(which(e$class == "below")))
-  expect_output(print(cc), "Note: The units above")
+  t <- cc$table
+  mg <- t$marginal[t$variable == "BNER2003" & t$metric == "Generalized Gini"]
+  expect_true(mg < 0)
+  expect_match(cc$notes[[key_r]], sprintf("%.4f", mg), fixed = TRUE)
+  expect_output(print(cc), "Note: 6[0-9.]+% of units are above")
+  # no note when the Gini says more concentrated, even if units further
+  # down are above the envelope too
+  expect_null(rank_note(t[t$variable == "BNEC2003", ]))
+  tt <- t[t$variable == "BNEC2003", ]
+  tt$marginal[tt$metric == "Generalized Gini"] <- -0.01
+  expect_match(rank_note(tt), "more even than random")
 })
 
 test_that("the rank envelope matches the published method", {
@@ -174,8 +182,20 @@ test_that("the rank envelope matches the published method", {
   t <- cc$table
   expect_equal(t$observed[t$metric == "Units above rank envelope (%)"],
                100 * sum(xs > up) / length(x))
-  expect_equal(t$observed[t$metric == "Events above rank envelope (%)"],
+  expect_equal(t$observed[t$metric == "Events in excess of envelope (%)"],
                100 * sum(pmax(xs - up, 0)) / sum(x))
+  expect_equal(t$observed[t$metric == "Events in units above envelope (%)"],
+               100 * sum(xs[xs > up]) / sum(x))
+  # the null distribution of the envelope rows comes from a second set of
+  # allocations, drawn after those that built the envelope
+  sim0 <- vapply(seq_len(200), function(i)
+    sort(as.integer(stats::rmultinom(1, sum(x), w)), decreasing = TRUE),
+    integer(length(x)))
+  above0 <- 100 * colSums(sim0 > up) / length(x)
+  r_above <- t[t$metric == "Units above rank envelope (%)", ]
+  expect_equal(r_above$expected, stats::median(above0))
+  expect_equal(r_above$p_value,
+               (1 + sum(above0 >= r_above$observed - 1e-9)) / 201)
   lo <- apply(sim, 1, stats::quantile, probs = 0.025)
   expect_equal(e$lower, unname(lo))
   expect_equal(t$observed[t$metric == "Units below rank envelope (%)"],
@@ -184,13 +204,17 @@ test_that("the rank envelope matches the published method", {
                100 * sum(xs >= lo & xs <= up) / length(x))
   expect_equal(e$class, ifelse(xs > up, "above",
                                ifelse(xs < lo, "below", "within")))
-  rk <- t[grepl("rank envelope", t$metric), ]
-  expect_true(all(is.na(rk$marginal[3:4])))
-  expect_true(is.na(rk$p_value[4]))
-  expect_equal(rk$test[1:3], rep("greater", 3))
+  rk <- t[grepl("envelope", t$metric), ]
+  expect_true(all(is.na(rk$marginal[4:5])))
+  expect_true(is.na(rk$p_value[5]))
+  expect_equal(rk$test[1:4], rep("greater", 4))
   expect_equal(e$unit[1], vancouver_da$id[which.max(x)])
   expect_length(sppt_concentration(x, R = 19, rank = FALSE, verbose = FALSE,
                                    lorenz = FALSE)$table$metric, 8L)
+  out <- capture.output(print(cc))
+  expect_true(any(grepl("<=0.005", out, fixed = TRUE)))   # 1 / 201
+  expect_true(any(grepl("per unit)", out, fixed = TRUE)))
+  expect_true(any(grepl("Chalfin, A.", out, fixed = TRUE)))
 })
 
 test_that("layers, columns, defaults, printing and plots", {
@@ -200,7 +224,7 @@ test_that("layers, columns, defaults, printing and plots", {
                            verbose = FALSE, lorenz = FALSE)
   expect_equal(unique(cc$table$layer), c("Census tracts",
                                          "Dissemination areas"))
-  expect_equal(nrow(cc$table), 2 * 2 * 12)
+  expect_equal(nrow(cc$table), 2 * 2 * 13)
   expect_length(cc$lorenz, 4L)
   expect_identical(as.data.frame(cc), cc$table)
   expect_output(print(cc), "Hipp and Kim")

@@ -50,7 +50,7 @@ significance level.}
 \code{"less"} or \code{"two.sided"}, for the global test. \code{"two.sided"} at
 \code{level = 0.95} matches the envelope test of Gao and Andresen (2025).}
 
-\item{unbiased}{Logical. Unbiased generalised Gini (see \code{\link[=sppt_gini]{sppt_gini()}})?
+\item{unbiased}{Logical. Unbiased generalized Gini (see \code{\link[=sppt_gini]{sppt_gini()}})?
 Default \code{TRUE}; Gao and Andresen (2025) used \code{FALSE}.}
 
 \item{seed}{Optional random seed.}
@@ -72,7 +72,7 @@ Default \code{TRUE}; Gao and Andresen (2025) used \code{FALSE}.}
 (expected count), \code{X_lower} and \code{X_upper} (the unit's envelope) and
 \code{X_local} (1 above, -1 below, 0 inside), and class \code{sppt_gini_local}.
 Attribute \code{"gini_local"} holds one row per count column: \code{variable},
-\code{n_units}, \code{n_events}, \code{gini} (observed generalised Gini), \code{expected},
+\code{n_units}, \code{n_events}, \code{gini} (observed generalized Gini), \code{expected},
 \code{lower}, \code{upper}, \code{marginal_gini}, \code{significant}, \code{p_value} (for
 \code{alternative}, \eqn{(1 + r)/(R + 1)}),
 \code{pct_units_50}, \code{pct_units_50_random}, \code{marginal_concentration},
@@ -85,13 +85,13 @@ Gao and Andresen (2025).
 
 \strong{Global.} The events are allocated at random to the units \code{R} times
 (a multinomial allocation of the observed total, by default in
-proportion to exposure), and the generalised Gini is computed for each
+proportion to exposure), and the generalized Gini is computed for each
 allocation. The expected value is their median, as in the published
 code. The p-value follows \code{alternative} (see \code{\link[=sppt_concentration]{sppt_concentration()}}),
 and the observed Gini is significant when it is at most \eqn{1 - }
 \code{level}; two-sided, this is the published test, the observed Gini
 outside the central \code{level} share of the allocations. The
-marginal generalised Gini is the observed minus the expected value,
+marginal generalized Gini is the observed minus the expected value,
 \eqn{\Delta G' = G' - E(G')}. The same allocations give the marginal
 crime concentration of Chalfin, Kaplan and Cuellar (2021),
 \eqn{\Delta cc = E(cc) - cc}, where \eqn{cc} is the percentage of units
@@ -117,8 +117,8 @@ with no events and no expected events.
 }
 \examples{
 \donttest{
-g <- sppt_gini_local(vancouver_ct, "BNER2021", seed = 1)
-plot(g, "BNER2021")
+g <- sppt_gini_local(vancouver_seg, "BNEC2021", seed = 1)
+plot(g, "BNEC2021")
 
 # As published in Gao and Andresen (2025)
 g0 <- sppt_gini_local(vancouver_ct, "BNER2021", random_by = "units",

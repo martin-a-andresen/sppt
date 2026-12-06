@@ -64,7 +64,7 @@ except the rank envelope rows (see Details).}
 \item{unbiased}{Logical. Unbiased Gini coefficients, so that all events
 in one unit give exactly 1 (see \code{\link[=sppt_gini]{sppt_gini()}})? Default \code{TRUE}.}
 
-\item{lorenz}{Logical. Draw the regular and generalised Lorenz curves?
+\item{lorenz}{Logical. Draw the regular and generalized Lorenz curves?
 Default \code{TRUE}. They are stored in element \code{lorenz} either way.}
 
 \item{group_col}{Optional unit identifier column, carried into the rank
@@ -115,25 +115,26 @@ layer, each metric with its value expected under random allocation, the
 2.5th and 97.5th percentiles of that random distribution, the marginal
 value (how far the observed value lies beyond random) and a p-value
 (one-sided by default). All metrics are computed from the same random allocations. The
-regular and generalised Lorenz curves are drawn as well.
+regular and generalized Lorenz curves are drawn as well.
 
 The metrics are:
 \itemize{
-\item the Gini coefficient and the generalised Gini of Bernasco and
+\item the Gini coefficient and the generalized Gini of Bernasco and
 Steenbeek (2017), for when there are fewer events than units
 (\code{\link[=sppt_gini]{sppt_gini()}});
 \item 50-X and 25-X, the percentage of units that hold 50 and 25 per cent of
-the events (Weisburd 2015), and their generalised forms, which divide
+the events (Weisburd 2015), and their generalized forms, which divide
 by the number of units that could hold an event, \eqn{\min(n, N)}
 (Andresen and Weisburd 2026);
 \item 5-X, the percentage of events in the busiest 5 per cent of units (Hipp
-and Kim 2017), and its generalised form, the busiest 5 per cent of
+and Kim 2017), and its generalized form, the busiest 5 per cent of
 \eqn{\min(n, N)} units;
 \item with \code{rank = TRUE} (default), the rank envelope: the busiest unit is
 compared with the busiest unit under random allocation, the second
 with the second, and so on, giving the percentage of units above their
-rank's envelope (concentrated), the percentage of events above the
-envelope (the excess over the upper bounds), and the percentages of
+rank's envelope (concentrated), the percentage of events in excess of
+the envelope (the excess over the upper bounds), the percentage of
+events in the units above the envelope, and the percentages of
 units below the envelope (dispersed) and within it (random) (Andresen,
 under review).
 }
@@ -173,37 +174,46 @@ events.
 \strong{Rank envelope.} Each allocation is sorted in decreasing order, and
 the central \code{level} share of the counts at each rank is the envelope for
 that rank. Location plays no part, so the rank envelope asks whether the
-events are more concentrated than chance, not where. Its expected values
-and p-values compare each allocation with the same envelope. Units above
+events are more concentrated than chance, not where. The expected values
+and p-values of the envelope rows come from a second set of \code{R}
+allocations, so that no allocation is compared with an envelope that it
+helped to build. Units above
 the envelope are concentrated, units below it dispersed and units within
-it random. The events above the envelope are the excess of each
+it random. With the total fixed, units below are mostly the counterpart
+of concentration (units holding no events where random allocation gives
+them some), not separate evidence of dispersion. The events in excess of the envelope are the excess of each
 concentrated unit over its upper bound, as a percentage of all events;
 deficits below the lower bounds are not summed, because they are not
 bounded by the units' own counts. The rank rows keep one-sided p-values
-whatever \code{alternative} is: more units above, more events above and more
+whatever \code{alternative} is: more units above, more events in excess, more
+events in units above and more
 units below than random; the percentage within is descriptive. The
 detail by rank is stored in element \code{envelope}.
 
 Units above the envelope are concentrated only when they are the busiest
 units. When the random allocation is more unequal than the observed
-counts (with exposure weighting, one very large unit can receive more
-events at random than any unit holds), the busiest units fall below
-their envelopes and units further down sit above theirs: the pattern is
-more even than random, not more concentrated. When the units above the
-envelope have a higher median rank (are less busy) than the units below
-it, the printed table says so, and element \code{notes} holds the message.
+counts, the busiest units fall below their envelopes and units further
+down sit above theirs: the pattern is more even than random, not more
+concentrated. This is common for areas weighted by land area, where one
+very large unit can receive more events at random than any unit holds;
+the rank envelope is designed for street segments. When units are above
+the envelope but the generalized Gini is lower than expected under
+random allocation (a negative marginal Gini), the printed table says so,
+and element \code{notes} holds the message.
 }
 \examples{
 \donttest{
-cc <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"),
+# Street segments, allocated in proportion to length
+cc <- sppt_concentration(vancouver_seg, c("BNER2021", "BNEC2021"),
                          seed = 1)
 as.data.frame(cc)
 plot(cc, "envelope", variable = "BNEC2021")
 
-# Two scales at once
-sppt_concentration(list("Census tracts" = vancouver_ct,
-                        "Dissemination areas" = vancouver_da),
-                   "BNER2021", lorenz = FALSE, seed = 1)
+# Three scales at once
+sppt_concentration(list("Street segments" = vancouver_seg,
+                        "Dissemination areas" = vancouver_da,
+                        "Census tracts" = vancouver_ct),
+                   "BNEC2021", lorenz = FALSE, seed = 1)
 }
 }
 \references{

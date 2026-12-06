@@ -44,6 +44,8 @@ spatial units.
 \item \code{vancouver_da}: 1,016 dissemination areas.
 }
 
+Street segments with the same counts are in \link{vancouver_seg}.
+
 Census tracts are coarse enough that most period comparisons have good
 power, which makes \code{vancouver_ct} the better choice for examples and first
 analyses. Dissemination areas show the fine-scale behaviour of the test,
