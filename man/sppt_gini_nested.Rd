@@ -19,6 +19,7 @@ sppt_gini_nested(
   min_units = 5,
   correction = "none",
   alpha = 0.05,
+  alternative = "greater",
   create_maps = TRUE,
   seed = NULL,
   verbose = TRUE
@@ -72,6 +73,9 @@ nest to be tested. Default 5 and 5, as in O'Brien (2019).}
 
 \item{alpha}{Significance level. Default 0.05.}
 
+\item{alternative}{\code{"greater"} (default: more concentrated than random),
+\code{"less"} or \code{"two.sided"}.}
+
 \item{create_maps}{Logical. Draw the map of marginal Gini by nest?
 Default \code{TRUE} (when nest polygons are available).}
 
@@ -94,18 +98,23 @@ An object of class \code{sppt_gini_nested}, a list with
 \itemize{
 \item \code{nests}: one row per nest and count column, with \code{nest}, \code{variable},
 \code{n_units}, \code{n_events}, \code{eligible}, \code{gini}, \code{expected}, \code{lower},
-\code{upper}, \code{marginal}, \code{p_value}, \code{p_adj} and \code{significant};
+\code{upper}, \code{marginal}, \code{p_value}, \code{p_adj}, \code{significant} and
+\code{direction} (\code{"more"} or \code{"less"} concentrated than random, for
+significant nests);
 \item \code{summary}: one row per count column, with the number of nests and
 eligible nests, the mean and median observed, expected and marginal
-Gini over eligible nests, the number and percentage significant, and
+Gini over eligible nests, the number and percentage significant,
+the numbers more and less concentrated than random, and
 the city-wide Gini, its expected value, marginal value and p-value;
 \item \code{map_data}: the nest polygons, or \code{NULL};
-\item \code{R}, \code{level}, \code{random}, \code{correction}, \code{alpha}, \code{min_events},
-\code{min_units} and \code{unbiased}.
+\item \code{R}, \code{level}, \code{random}, \code{correction}, \code{alpha}, \code{alternative},
+\code{min_events}, \code{min_units} and \code{unbiased}.
 }
 
-\code{plot()} maps the marginal Gini by nest, with significant nests
-outlined and nests not tested (too few events or units) in grey.
+\code{plot()} maps the marginal Gini by nest, with nests significantly
+more concentrated than random outlined in solid lines, those less
+concentrated in dashed lines, and nests not tested (too few events or
+units) in grey.
 }
 \description{
 The concentration of events among the lower-level units inside each
@@ -115,8 +124,8 @@ O'Brien (2019). Each nest's generalised Gini is compared with its own
 random allocation, so that a nest with few events is not read as highly
 concentrated just because a handful of events can only fall in a handful
 of units. Each nest gets an expected Gini, an envelope, a marginal Gini
-(Gao and Andresen 2025) and a one-sided p-value, and the nests can be
-mapped.
+(Gao and Andresen 2025) and a p-value (one-sided by default), and the
+nests can be mapped.
 }
 \details{
 \strong{Within each nest.} The nest's events are allocated at random to its
@@ -125,9 +134,11 @@ total), by default in proportion to exposure (area for polygons, length
 for lines), and the generalised Gini (Bernasco and Steenbeek 2017) is
 computed for each allocation. The expected Gini is their median, the
 envelope their central \code{level} share, the marginal Gini the observed
-minus the expected value, and the p-value one-sided, the share of
-allocations at least as concentrated as observed,
-\eqn{(1 + r)/(R + 1)}.
+minus the expected value. With \code{alternative = "greater"} (default) the
+p-value is one-sided, the share of allocations at least as concentrated
+as observed, \eqn{(1 + r)/(R + 1)}; \code{"less"} tests for nests less
+concentrated than random, and \code{"two.sided"} for either, doubling the
+smaller one-sided p-value (see \code{\link[=sppt_concentration]{sppt_concentration()}}).
 
 \strong{Eligible nests.} As in O'Brien (2019), a nest is tested only when it
 has at least \code{min_events} events and at least \code{min_units} lower-level
@@ -141,7 +152,8 @@ method. With \code{R = "auto"}, \code{R} is 999 without a correction and is rais
 under a correction so that the most significant nest can survive it:
 \eqn{1/(R + 1) \le \alpha/m}, or \eqn{\alpha/(m H_m)} for BY, with
 \eqn{m} eligible nests and \eqn{H_m = 1 + 1/2 + \dots + 1/m}, capped at
-99,999.
+99,999. Two-sided, the smallest p-value is \eqn{2/(R + 1)}, so \code{R} is
+doubled.
 
 \strong{City-wide.} For comparison, the generalised Gini of all lower-level
 units is tested against random allocation over the whole layer (at most

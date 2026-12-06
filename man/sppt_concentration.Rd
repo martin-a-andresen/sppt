@@ -13,6 +13,7 @@ sppt_concentration(
   random_by = "exposure",
   R = 999L,
   level = 0.95,
+  alternative = "greater",
   rank = TRUE,
   unbiased = TRUE,
   lorenz = TRUE,
@@ -54,6 +55,10 @@ use \code{"units"} unless \code{random_by} names a column.}
 \item{level}{Width of the envelopes. Default 0.95 (2.5th and 97.5th
 percentiles).}
 
+\item{alternative}{\code{"greater"} (default: more concentrated than random),
+\code{"less"} (less concentrated) or \code{"two.sided"}. Applies to every metric
+except the rank envelope rows (see Details).}
+
 \item{rank}{Logical. Add the rank envelope? Default \code{TRUE}.}
 
 \item{unbiased}{Logical. Unbiased Gini coefficients, so that all events
@@ -88,13 +93,17 @@ An object of class \code{sppt_concentration}, a list with
 \itemize{
 \item \code{table}: one row per layer, count column and metric, with \code{layer},
 \code{variable}, \code{n_units}, \code{n_events}, \code{metric}, \code{observed}, \code{expected},
-\code{lower}, \code{upper}, \code{marginal}, \code{p_value} and \code{source};
+\code{lower}, \code{upper}, \code{marginal}, \code{p_value}, \code{test} (the alternative of
+that row's p-value) and \code{source};
 \item \code{lorenz}: a named list of Lorenz curve plots, one per layer and
 count column;
 \item \code{envelope}: with \code{rank = TRUE}, the rank envelope by rank (\code{layer},
 \code{variable}, \code{unit}, \code{rank}, \code{actual}, \code{lower}, \code{upper}, \code{excess},
-positive above the envelope and negative below);
-\item \code{R}, \code{level}, \code{random}, \code{unbiased} and \code{sources}.
+positive above the envelope and negative below, and \code{class},
+\code{"above"}, \code{"within"} or \code{"below"});
+\item \code{notes}: messages about the rank envelope (see Details), named by
+layer and count column;
+\item \code{R}, \code{level}, \code{alternative}, \code{random}, \code{unbiased} and \code{sources}.
 }
 
 \code{as.data.frame()} returns \code{table}; \code{plot()} draws a Lorenz curve or a
@@ -104,8 +113,8 @@ rank envelope.
 One table of crime concentration metrics for each count column and
 layer, each metric with its value expected under random allocation, the
 2.5th and 97.5th percentiles of that random distribution, the marginal
-value (how far the observed value lies beyond random) and a one-sided
-p-value. All metrics are computed from the same random allocations. The
+value (how far the observed value lies beyond random) and a p-value
+(one-sided by default). All metrics are computed from the same random allocations. The
 regular and generalised Lorenz curves are drawn as well.
 
 The metrics are:
@@ -123,8 +132,10 @@ and Kim 2017), and its generalised form, the busiest 5 per cent of
 \item with \code{rank = TRUE} (default), the rank envelope: the busiest unit is
 compared with the busiest unit under random allocation, the second
 with the second, and so on, giving the percentage of units above their
-rank's envelope and the percentage of events above the envelope
-(Andresen, under review).
+rank's envelope (concentrated), the percentage of events above the
+envelope (the excess over the upper bounds), and the percentages of
+units below the envelope (dispersed) and within it (random) (Andresen,
+under review).
 }
 }
 \details{
@@ -143,10 +154,15 @@ expected for the Gini coefficients, 5-X and the rank envelope, and
 expected minus observed for 50-X and 25-X, where fewer units means more
 concentration. For the Gini rows this is the marginal Gini of Gao and
 Andresen (2025), and for 50-X the marginal crime concentration of
-Chalfin, Kaplan and Cuellar (2021). The p-value is one-sided, the share
-of allocations at least as concentrated as the observed value,
-\eqn{(1 + r)/(R + 1)}, so the smallest attainable value is
-\eqn{1/(R + 1)}.
+Chalfin, Kaplan and Cuellar (2021). With \code{alternative = "greater"}
+(default) the p-value is one-sided, the share of allocations at least as
+concentrated as the observed value, \eqn{(1 + r)/(R + 1)}, so the
+smallest attainable value is \eqn{1/(R + 1)}. \code{"less"} tests the other
+direction (the share at least as unconcentrated), and \code{"two.sided"}
+doubles the smaller of the two one-sided p-values (at most 1), so its
+smallest attainable value is \eqn{2/(R + 1)}. A p-value near 1 under
+\code{"greater"} means the events are less concentrated than random, not
+that the test failed.
 
 \strong{Counting units.} The units holding a share of the events are counted
 in decreasing order of counts, and the unit that crosses the line is
@@ -158,8 +174,24 @@ events.
 the central \code{level} share of the counts at each rank is the envelope for
 that rank. Location plays no part, so the rank envelope asks whether the
 events are more concentrated than chance, not where. Its expected values
-and p-values compare each allocation with the same envelope. The detail
-by rank is stored in element \code{envelope}.
+and p-values compare each allocation with the same envelope. Units above
+the envelope are concentrated, units below it dispersed and units within
+it random. The events above the envelope are the excess of each
+concentrated unit over its upper bound, as a percentage of all events;
+deficits below the lower bounds are not summed, because they are not
+bounded by the units' own counts. The rank rows keep one-sided p-values
+whatever \code{alternative} is: more units above, more events above and more
+units below than random; the percentage within is descriptive. The
+detail by rank is stored in element \code{envelope}.
+
+Units above the envelope are concentrated only when they are the busiest
+units. When the random allocation is more unequal than the observed
+counts (with exposure weighting, one very large unit can receive more
+events at random than any unit holds), the busiest units fall below
+their envelopes and units further down sit above theirs: the pattern is
+more even than random, not more concentrated. When the units above the
+envelope have a higher median rank (are less busy) than the units below
+it, the printed table says so, and element \code{notes} holds the message.
 }
 \examples{
 \donttest{

@@ -150,7 +150,8 @@ holding 50 and 25 per cent of the events), 5-X (the share of events in the
 busiest 5 per cent of units), the generalised forms of each, and the rank
 envelope. Each metric gets its expected value, the 2.5th and 97.5th
 percentiles, a marginal value (positive when more concentrated than random)
-and a one-sided p-value. Events are allocated in proportion to area for
+and a p-value, one-sided by default (`alternative = "two.sided"` tests for
+departures in either direction). Events are allocated in proportion to area for
 polygons, or length for lines such as street segments, as in `sppt()`;
 `random_by` can change that, for example to a population column. Several
 count columns and several spatial scales can be given at once.
