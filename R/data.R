@@ -88,7 +88,8 @@
 #'
 #' @source Crime counts: Vancouver Police Department open crime data,
 #'   \url{https://geodash.vpd.ca/opendata/}, assigned to street segments by
-#'   the package author. Street segments: compiled by the package author.
+#'   the package author. Street segments: City of Vancouver Open Data
+#'   Portal, \url{https://opendata.vancouver.ca/}.
 #'
 #' @examples
 #' vancouver_seg
