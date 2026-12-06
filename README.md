@@ -26,7 +26,7 @@ Crime concentration:
 
 * `sppt_concentration()` gives the standard crime concentration metrics,
   each against random allocation (expected value, envelope, marginal value
-  and one-sided p-value): the Gini and generalised Gini; 50-X, 25-X and 5-X
+  and one- or two-sided p-value): the Gini and generalised Gini; 50-X, 25-X and 5-X
   with their generalised forms; and the rank envelope. It takes several
   count columns and spatial scales at once and draws the Lorenz curves.
 * `sppt_gini_local()` tests the generalised Gini against random

@@ -12,6 +12,7 @@ sppt_gini_local(
   random_by = "exposure",
   R = 999L,
   level = 0.95,
+  alternative = "greater",
   unbiased = TRUE,
   seed = NULL,
   verbose = TRUE
@@ -42,7 +43,12 @@ numeric column, as in \code{\link[=sppt]{sppt()}}.}
 \item{R}{Number of random allocations. Default 999.}
 
 \item{level}{Width of the envelopes. Default 0.95 (2.5th and 97.5th
-percentiles).}
+percentiles). The global test uses \eqn{1 - } \code{level} as its
+significance level.}
+
+\item{alternative}{\code{"greater"} (default: more concentrated than random),
+\code{"less"} or \code{"two.sided"}, for the global test. \code{"two.sided"} at
+\code{level = 0.95} matches the envelope test of Gao and Andresen (2025).}
 
 \item{unbiased}{Logical. Unbiased generalised Gini (see \code{\link[=sppt_gini]{sppt_gini()}})?
 Default \code{TRUE}; Gao and Andresen (2025) used \code{FALSE}.}
@@ -67,8 +73,8 @@ Default \code{TRUE}; Gao and Andresen (2025) used \code{FALSE}.}
 \code{X_local} (1 above, -1 below, 0 inside), and class \code{sppt_gini_local}.
 Attribute \code{"gini_local"} holds one row per count column: \code{variable},
 \code{n_units}, \code{n_events}, \code{gini} (observed generalised Gini), \code{expected},
-\code{lower}, \code{upper}, \code{marginal_gini}, \code{significant}, \code{p_value} (share of
-allocations at least as concentrated, \eqn{(1 + r)/(R + 1)}),
+\code{lower}, \code{upper}, \code{marginal_gini}, \code{significant}, \code{p_value} (for
+\code{alternative}, \eqn{(1 + r)/(R + 1)}),
 \code{pct_units_50}, \code{pct_units_50_random}, \code{marginal_concentration},
 \code{dissimilarity}, \code{concentration} and \code{dispersion}.
 }
@@ -81,8 +87,10 @@ Gao and Andresen (2025).
 (a multinomial allocation of the observed total, by default in
 proportion to exposure), and the generalised Gini is computed for each
 allocation. The expected value is their median, as in the published
-code, and the observed Gini is
-significant when it lies outside the central \code{level} share of them. The
+code. The p-value follows \code{alternative} (see \code{\link[=sppt_concentration]{sppt_concentration()}}),
+and the observed Gini is significant when it is at most \eqn{1 - }
+\code{level}; two-sided, this is the published test, the observed Gini
+outside the central \code{level} share of the allocations. The
 marginal generalised Gini is the observed minus the expected value,
 \eqn{\Delta G' = G' - E(G')}. The same allocations give the marginal
 crime concentration of Chalfin, Kaplan and Cuellar (2021),

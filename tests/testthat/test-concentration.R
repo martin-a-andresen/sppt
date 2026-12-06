@@ -60,7 +60,9 @@ test_that("sppt_concentration metrics match their definitions", {
                            "25-X (% of units)", "Generalised 50-X",
                            "Generalised 25-X", "5-X (% of events)",
                            "Generalised 5-X", "Units above rank envelope (%)",
-                           "Events above rank envelope (%)"))
+                           "Events above rank envelope (%)",
+                           "Units below rank envelope (%)",
+                           "Units within rank envelope (%)"))
   expect_equal(t$observed[1:8], c(
     sppt_gini(y, FALSE), sppt_gini(y), x50_ref(y, .5), x50_ref(y, .25),
     x50_ref(y, .5, TRUE), x50_ref(y, .25, TRUE), x5_ref(y), x5_ref(y, TRUE)))
@@ -111,6 +113,50 @@ test_that("random benchmark, marginal values and p-values", {
   expect_true(all(t$p_value[1:8] == 1 / 200))
 })
 
+test_that("alternative gives one- and two-sided p-values", {
+  x <- vancouver_da$BNER2003
+  w <- as.numeric(sf::st_area(vancouver_da))
+  run <- function(a) sppt_concentration(vancouver_da, "BNER2003", R = 199,
+                                        seed = 5, alternative = a,
+                                        verbose = FALSE, lorenz = FALSE)$table
+  tg <- run("greater"); tl <- run("less"); t2 <- run("two.sided")
+  set.seed(5)
+  d <- stats::rmultinom(199, sum(x), w)
+  g_sim <- apply(d, 2L, sppt_gini, generalized = TRUE)
+  x50_sim <- apply(d, 2L, x50_ref, p = 0.5)
+  o <- tg$observed[2]; h <- tg$observed[3]
+  pg <- (1 + sum(g_sim >= o - 1e-9)) / 200
+  pl <- (1 + sum(g_sim <= o + 1e-9)) / 200
+  expect_equal(tg$p_value[2], pg)
+  expect_equal(tl$p_value[2], pl)
+  expect_equal(t2$p_value[2], min(1, 2 * min(pg, pl)))
+  # 50-X: fewer units is more concentrated
+  expect_equal(tl$p_value[3], (1 + sum(x50_sim >= h - 1e-9)) / 200)
+  # BNER2003 at DAs is less concentrated than area alone would make it
+  expect_true(all(tg$p_value[1:8] == 1))
+  expect_true(all(tl$p_value[1:8] == 1 / 200))
+  expect_true(all(t2$p_value[1:8] == 2 / 200))
+  # rank rows do not follow alternative
+  rk <- grepl("rank envelope", tg$metric)
+  expect_equal(tg$p_value[rk], t2$p_value[rk])
+  expect_equal(unique(t2$test[!rk]), "two.sided")
+  expect_error(sppt_concentration(x, alternative = "both", verbose = FALSE),
+               "alternative")
+})
+
+test_that("the rank envelope says when units above are not the busiest", {
+  cc <- sppt_concentration(vancouver_da, c("BNER2003", "BNEC2003"), R = 199,
+                           seed = 1, verbose = FALSE, lorenz = FALSE)
+  key_r <- paste("vancouver_da", "BNER2003", sep = "\r")
+  key_c <- paste("vancouver_da", "BNEC2003", sep = "\r")
+  expect_match(cc$notes[[key_r]], "departure from random")
+  expect_null(cc$notes[[key_c]])
+  e <- cc$envelope[cc$envelope$variable == "BNER2003", ]
+  expect_true(stats::median(which(e$class == "above")) >
+                stats::median(which(e$class == "below")))
+  expect_output(print(cc), "Note: The units above")
+})
+
 test_that("the rank envelope matches the published method", {
   x <- vancouver_da$BNER2021
   w <- as.numeric(sf::st_area(vancouver_da)); w <- w / sum(w)
@@ -130,6 +176,18 @@ test_that("the rank envelope matches the published method", {
                100 * sum(xs > up) / length(x))
   expect_equal(t$observed[t$metric == "Events above rank envelope (%)"],
                100 * sum(pmax(xs - up, 0)) / sum(x))
+  lo <- apply(sim, 1, stats::quantile, probs = 0.025)
+  expect_equal(e$lower, unname(lo))
+  expect_equal(t$observed[t$metric == "Units below rank envelope (%)"],
+               100 * sum(xs < lo) / length(x))
+  expect_equal(t$observed[t$metric == "Units within rank envelope (%)"],
+               100 * sum(xs >= lo & xs <= up) / length(x))
+  expect_equal(e$class, ifelse(xs > up, "above",
+                               ifelse(xs < lo, "below", "within")))
+  rk <- t[grepl("rank envelope", t$metric), ]
+  expect_true(all(is.na(rk$marginal[3:4])))
+  expect_true(is.na(rk$p_value[4]))
+  expect_equal(rk$test[1:3], rep("greater", 3))
   expect_equal(e$unit[1], vancouver_da$id[which.max(x)])
   expect_length(sppt_concentration(x, R = 19, rank = FALSE, verbose = FALSE,
                                    lorenz = FALSE)$table$metric, 8L)
@@ -142,7 +200,7 @@ test_that("layers, columns, defaults, printing and plots", {
                            verbose = FALSE, lorenz = FALSE)
   expect_equal(unique(cc$table$layer), c("Census tracts",
                                          "Dissemination areas"))
-  expect_equal(nrow(cc$table), 2 * 2 * 10)
+  expect_equal(nrow(cc$table), 2 * 2 * 12)
   expect_length(cc$lorenz, 4L)
   expect_identical(as.data.frame(cc), cc$table)
   expect_output(print(cc), "Hipp and Kim")
@@ -212,6 +270,20 @@ test_that("sppt_gini_local uses exposure by default", {
   expect_error(sppt_gini_local(d, "BNER2021", random_by = "exposure"),
                "needs an sf layer")
   expect_error(sppt_gini_local(vancouver_ct, "BNER2021", level = 2), "level")
+  # alternative: BNER2003 at DAs is less concentrated than random
+  gg <- attr(sppt_gini_local(vancouver_da, "BNER2003", R = 99, seed = 1,
+                             verbose = FALSE), "gini_local")
+  g2 <- attr(sppt_gini_local(vancouver_da, "BNER2003", R = 99, seed = 1,
+                             alternative = "two.sided", verbose = FALSE),
+             "gini_local")
+  expect_equal(gg$p_value, 1)
+  expect_false(gg$significant)
+  expect_equal(g2$p_value, 2 / 100)
+  expect_true(g2$significant)
+  expect_output(print(sppt_gini_local(vancouver_da, "BNER2003", R = 99,
+                                      seed = 1, alternative = "two.sided",
+                                      verbose = FALSE)),
+                "less concentrated than random")
   pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_s3_class(plot(g, "BNEC2021"), "ggplot")
@@ -281,6 +353,21 @@ test_that("sppt_gini_nested corrections, R = \"auto\" and maps", {
   expect_equal(nested_R("auto", 100, "bonferroni", 0.05), 2999L)
   expect_warning(r <- nested_R("auto", 20000, "BY", 0.05), "capped")
   expect_equal(r, 99999L)
+  # two-sided: the smallest p-value is 2 / (R + 1)
+  expect_equal(nested_R("auto", 100, "bonferroni", 0.05, "two.sided"), 4999L)
+  ng_t <- sppt_gini_nested(da, "BNER2003", nest_col = "ct", R = 99,
+                           alternative = "two.sided", seed = 2,
+                           verbose = FALSE, create_maps = FALSE)
+  r2 <- ng_t$nests
+  expect_true(any(r2$direction %in% "less"))
+  expect_equal(r2$direction[r2$significant],
+               ifelse(r2$marginal[r2$significant] > 0, "more", "less"))
+  expect_true(all(is.na(r2$direction[!r2$significant])))
+  expect_equal(ng_t$summary$n_more + ng_t$summary$n_less,
+               ng_t$summary$n_significant)
+  # no floating-point noise in the envelope bounds
+  expect_false(any(ng_t$nests$lower > 0 & ng_t$nests$lower < 1e-10,
+                   na.rm = TRUE))
   ct <- vancouver_ct; ct$ct <- ct$id
   ng2 <- sppt_gini_nested(da, c("BNER2021", "BNEC2021"), nest_col = "ct",
                           nest_data = ct, R = 99, min_events = 10,
@@ -290,6 +377,7 @@ test_that("sppt_gini_nested corrections, R = \"auto\" and maps", {
   pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_s3_class(plot(ng2, variable = "BNER2021"), "ggplot")
+  expect_s3_class(plot(ng_t), "ggplot")
   expect_error(sppt_gini_nested(da, "BNEC2021", nest_col = "nope"),
                "nest_col")
   expect_error(sppt_gini_nested(da, "BNEC2021", nest_col = "ct",

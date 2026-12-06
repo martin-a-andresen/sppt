@@ -74,21 +74,27 @@
 * Crime concentration, rebuilt around one set of random allocations:
   * `sppt_concentration()` now reports, for each count column and layer,
     the Gini and generalised Gini, 50-X, 25-X and 5-X (Hipp and Kim 2017)
-    with their generalised forms, and the rank envelope (`rank = TRUE`),
-    each with its expected value under random allocation, the 2.5th and
-    97.5th percentiles, a marginal value (the marginal Gini of Gao and
-    Andresen 2025 and the marginal concentration of Chalfin et al. 2021)
-    and a one-sided p-value, all from the same allocations. Several count
+    with their generalised forms, and the rank envelope (`rank = TRUE`:
+    the percentages of units above, below and within the envelope and of
+    events above it), each with its expected value under random
+    allocation, the 2.5th and 97.5th percentiles, a marginal value (the
+    marginal Gini of Gao and Andresen 2025 and the marginal concentration
+    of Chalfin et al. 2021) and a p-value, all from the same allocations.
+    `alternative` gives one-sided (`"greater"`, default, or `"less"`) or
+    two-sided p-values. The printed table notes when the units above the
+    rank envelope are less busy than those below it, so that they are a
+    departure from random (a more even pattern), not concentration. Several count
     columns and layers (a named list) give a table for each combination,
     with footnoted sources. The regular and generalised Lorenz curves are
     drawn and stored. Allocation is in proportion to exposure by default.
   * `sppt_gini_local()` (formerly `sppt_gini_test()`) allocates in
     proportion to exposure by default; `random_by = "units"` reproduces
-    Gao and Andresen (2025).
+    Gao and Andresen (2025). It takes `alternative` too.
   * `sppt_gini_nested()`: nested Gini coefficients (O'Brien 2019), each
     nest against its own random allocation, with a marginal Gini, a
-    one-sided p-value, an optional multiple testing correction
-    (`R = "auto"` rises to match it) and a map of the nests.
+    p-value (one- or two-sided with `alternative`), an optional multiple
+    testing correction (`R = "auto"` rises to match it) and a map of the
+    nests, outlining those more and less concentrated than random.
 
 ## Removed
 

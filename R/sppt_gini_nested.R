@@ -8,8 +8,8 @@
 #' random allocation, so that a nest with few events is not read as highly
 #' concentrated just because a handful of events can only fall in a handful
 #' of units. Each nest gets an expected Gini, an envelope, a marginal Gini
-#' (Gao and Andresen 2025) and a one-sided p-value, and the nests can be
-#' mapped.
+#' (Gao and Andresen 2025) and a p-value (one-sided by default), and the
+#' nests can be mapped.
 #'
 #' @details
 #' **Within each nest.** The nest's events are allocated at random to its
@@ -18,9 +18,11 @@
 #' for lines), and the generalised Gini (Bernasco and Steenbeek 2017) is
 #' computed for each allocation. The expected Gini is their median, the
 #' envelope their central `level` share, the marginal Gini the observed
-#' minus the expected value, and the p-value one-sided, the share of
-#' allocations at least as concentrated as observed,
-#' \eqn{(1 + r)/(R + 1)}.
+#' minus the expected value. With `alternative = "greater"` (default) the
+#' p-value is one-sided, the share of allocations at least as concentrated
+#' as observed, \eqn{(1 + r)/(R + 1)}; `"less"` tests for nests less
+#' concentrated than random, and `"two.sided"` for either, doubling the
+#' smaller one-sided p-value (see [sppt_concentration()]).
 #'
 #' **Eligible nests.** As in O'Brien (2019), a nest is tested only when it
 #' has at least `min_events` events and at least `min_units` lower-level
@@ -34,7 +36,8 @@
 #' under a correction so that the most significant nest can survive it:
 #' \eqn{1/(R + 1) \le \alpha/m}, or \eqn{\alpha/(m H_m)} for BY, with
 #' \eqn{m} eligible nests and \eqn{H_m = 1 + 1/2 + \dots + 1/m}, capped at
-#' 99,999.
+#' 99,999. Two-sided, the smallest p-value is \eqn{2/(R + 1)}, so `R` is
+#' doubled.
 #'
 #' **City-wide.** For comparison, the generalised Gini of all lower-level
 #' units is tested against random allocation over the whole layer (at most
@@ -68,6 +71,8 @@
 #' @param correction `"none"` (default) or a [stats::p.adjust()] method:
 #'   `"BY"`, `"BH"`, `"bonferroni"`, `"holm"`, `"hochberg"` or `"hommel"`.
 #' @param alpha Significance level. Default 0.05.
+#' @param alternative `"greater"` (default: more concentrated than random),
+#'   `"less"` or `"two.sided"`.
 #' @param create_maps Logical. Draw the map of marginal Gini by nest?
 #'   Default `TRUE` (when nest polygons are available).
 #' @param seed Optional random seed.
@@ -76,17 +81,22 @@
 #' @return An object of class `sppt_gini_nested`, a list with
 #'   * `nests`: one row per nest and count column, with `nest`, `variable`,
 #'     `n_units`, `n_events`, `eligible`, `gini`, `expected`, `lower`,
-#'     `upper`, `marginal`, `p_value`, `p_adj` and `significant`;
+#'     `upper`, `marginal`, `p_value`, `p_adj`, `significant` and
+#'     `direction` (`"more"` or `"less"` concentrated than random, for
+#'     significant nests);
 #'   * `summary`: one row per count column, with the number of nests and
 #'     eligible nests, the mean and median observed, expected and marginal
-#'     Gini over eligible nests, the number and percentage significant, and
+#'     Gini over eligible nests, the number and percentage significant,
+#'     the numbers more and less concentrated than random, and
 #'     the city-wide Gini, its expected value, marginal value and p-value;
 #'   * `map_data`: the nest polygons, or `NULL`;
-#'   * `R`, `level`, `random`, `correction`, `alpha`, `min_events`,
-#'     `min_units` and `unbiased`.
+#'   * `R`, `level`, `random`, `correction`, `alpha`, `alternative`,
+#'     `min_events`, `min_units` and `unbiased`.
 #'
-#'   `plot()` maps the marginal Gini by nest, with significant nests
-#'   outlined and nests not tested (too few events or units) in grey.
+#'   `plot()` maps the marginal Gini by nest, with nests significantly
+#'   more concentrated than random outlined in solid lines, those less
+#'   concentrated in dashed lines, and nests not tested (too few events or
+#'   units) in grey.
 #'
 #' @references
 #' Bernasco, W. and Steenbeek, W. (2017). More places than crimes:
@@ -124,7 +134,8 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
                              random_by = "exposure", R = "auto",
                              level = 0.95, unbiased = TRUE, min_events = 5,
                              min_units = 5, correction = "none",
-                             alpha = 0.05, create_maps = TRUE, seed = NULL,
+                             alpha = 0.05, alternative = "greater",
+                             create_maps = TRUE, seed = NULL,
                              verbose = TRUE) {
   if (!is.data.frame(data))
     stop("`data` must be an sf object or a data frame.", call. = FALSE)
@@ -136,6 +147,7 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
                                         "holm", "hochberg", "hommel"))
   if (!is.numeric(alpha) || length(alpha) != 1L || alpha <= 0 || alpha >= 1)
     stop("`alpha` must be a number in (0, 1).", call. = FALSE)
+  alternative <- check_alternative(alternative)
   for (a in c("min_events", "min_units")) {
     v <- get(a)
     if (!is.numeric(v) || length(v) != 1L || is.na(v) || v < 2)
@@ -153,7 +165,7 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
     length(i) >= min_units && sum(x[i]) >= min_events &&
       sum(expo$w[i]) > 0, logical(1)))
   m <- max(vapply(elig, sum, numeric(1)))
-  R <- nested_R(R, m, correction, alpha)
+  R <- nested_R(R, m, correction, alpha, alternative)
   if (!is.null(seed)) set.seed(seed)
   if (verbose)
     message("Testing ", m, " eligible nest(s) of ", length(groups), " with ",
@@ -182,7 +194,7 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
       base$gini <- o; base$expected <- e
       base$lower <- q[1L]; base$upper <- q[2L]
       base$marginal <- o - e
-      base$p_value <- (1 + sum(sim >= o - 1e-12)) / (R + 1)
+      base$p_value <- sided_p(o, sim, 1, R, alternative)
       base
     })
     res <- do.call(rbind, res)
@@ -191,6 +203,9 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
     res$p_adj[ok] <- if (correction == "none") res$p_value[ok] else
       stats::p.adjust(res$p_value[ok], method = correction)
     res$significant <- ok & !is.na(res$p_adj) & res$p_adj <= alpha
+    res$direction <- ifelse(res$significant,
+                            ifelse(res$marginal > 0, "more", "less"),
+                            NA_character_)
     nests[[nm]] <- res
 
     # City-wide generalised Gini against random allocation
@@ -209,9 +224,11 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
       median_marginal = stats::median(res$marginal[ok]),
       n_significant = sum(res$significant),
       pct_significant = if (any(ok)) 100 * mean(res$significant[ok]) else NA,
+      n_more = sum(res$direction %in% "more"),
+      n_less = sum(res$direction %in% "less"),
       city_gini = city, city_expected = stats::median(city_sim),
       city_marginal = city - stats::median(city_sim),
-      city_p_value = (1 + sum(city_sim >= city - 1e-12)) / (Rc + 1),
+      city_p_value = sided_p(city, city_sim, 1, Rc, alternative),
       stringsAsFactors = FALSE)
   }
   map_data <- nest_polygons(data, nest_col, nest_data, names(groups))
@@ -219,6 +236,7 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
               summary = `rownames<-`(do.call(rbind, summ), NULL),
               map_data = map_data, R = R, level = level,
               random = expo$label, correction = correction, alpha = alpha,
+              alternative = alternative,
               min_events = min_events, min_units = min_units,
               unbiased = unbiased, nest_col = nest_col)
   class(out) <- "sppt_gini_nested"
@@ -231,10 +249,11 @@ sppt_gini_nested <- function(data, count_col, nest_col, nest_data = NULL,
 # R for the nested test: 999, or under a correction large enough for the
 # most significant of m nests to survive, rounded up to end in 999 and
 # capped at 99,999.
-nested_R <- function(R, m, correction, alpha) {
+nested_R <- function(R, m, correction, alpha, alternative = "greater") {
   if (!identical(R, "auto")) return(check_R(R))
   if (correction == "none" || m < 1) return(999L)
-  need <- m * (if (correction == "BY") sum(1 / seq_len(m)) else 1) / alpha
+  need <- m * (if (correction == "BY") sum(1 / seq_len(m)) else 1) / alpha *
+    (if (alternative == "two.sided") 2 else 1)
   k <- max(3, floor(log10(need)) - 1)
   R <- as.integer(ceiling((max(need, 999) + 1) / 10^k) * 10^k - 1)
   if (R > 99999L) {
@@ -257,6 +276,8 @@ nest_gini_sim <- function(N, w, R, unbiased) {
   g <- max(1, n / N) * (g - 1) + 1
   m <- min(n, N)
   if (unbiased) g <- if (m > 1) g * m / (m - 1) else rep(NA_real_, R)
+  # exact zeros without rounding noise
+  g[!is.na(g) & abs(g) < 1e-12] <- 0
   g
 }
 
@@ -293,8 +314,9 @@ print.sppt_gini_nested <- function(x, ...) {
   cat(field_lines("Eligible", sprintf(
     "nests with at least %g events and %g units", x$min_events,
     x$min_units)))
+  alt <- if (is.null(x$alternative)) "greater" else x$alternative
   cat(field_lines("Test", sprintf(
-    "one-sided, alpha = %g, %s", x$alpha,
+    "%s, alpha = %g, %s", alternative_label(alt), x$alpha,
     if (x$correction == "none") "uncorrected" else
       paste(x$correction, "correction"))))
   for (i in seq_len(nrow(x$summary))) {
@@ -315,9 +337,16 @@ print.sppt_gini_nested <- function(x, ...) {
     for (r in seq_len(nrow(m)))
       cat("  ", pad_cells(m[r, ], w), "\n", sep = "")
     cat("\n")
+    sig_text <- switch(
+      alt,
+      greater = "more concentrated than random",
+      less = "less concentrated than random",
+      two.sided = sprintf(
+        "different from random: %d more and %d less concentrated",
+        s$n_more, s$n_less))
     cat(field_lines("Significant", sprintf(
-      "%d nests (%.1f%% of eligible) more concentrated than random",
-      s$n_significant, s$pct_significant)))
+      "%d nests (%.1f%% of eligible) %s", s$n_significant,
+      s$pct_significant, sig_text)))
     cat(field_lines("City-wide", sprintf("p %s", fmt_p(s$city_p_value))))
   }
   cat(rule_line())
@@ -344,7 +373,22 @@ plot.sppt_gini_nested <- function(x, variable = NULL, title = FALSE,
   d <- x$map_data
   k <- match(d$nest, r$nest)
   d$marginal <- r$marginal[k]
-  d$significant <- !is.na(k) & r$significant[k] %in% TRUE
+  dirn <- if (is.null(r$direction)) ifelse(r$significant, "more", NA) else
+    r$direction
+  d$sig <- factor(ifelse(is.na(k), NA, c(more = "More concentrated than random",
+                                          less = "Less concentrated than random")
+                         [dirn[k]]),
+                  levels = c("More concentrated than random",
+                             "Less concentrated than random"))
+  # Each group of significant nests merged, so that shared borders are not
+  # drawn twice (overlapping dashes read as solid lines)
+  sg <- d[!is.na(d$sig), ]
+  outl <- if (nrow(sg)) {
+    lv <- levels(d$sig)[levels(d$sig) %in% as.character(sg$sig)]
+    sf::st_sf(sig = factor(lv, levels = levels(d$sig)),
+              geometry = do.call(c, lapply(lv, function(l)
+                sf::st_union(sf::st_geometry(sg)[sg$sig == l]))))
+  } else sg[, "sig"]
   lim <- max(abs(d$marginal), na.rm = TRUE)
   if (!is.finite(lim) || lim == 0) lim <- 1
   p <- ggplot2::ggplot(d) +
@@ -360,10 +404,13 @@ plot.sppt_gini_nested <- function(x, variable = NULL, title = FALSE,
                      ggplot2::aes(alpha = "Not tested"), fill = "grey85",
                      colour = "grey60", linewidth = 0.1) +
     ggplot2::scale_alpha_manual(values = 1, name = NULL) +
-    ggplot2::geom_sf(data = d[d$significant, ],
-                     ggplot2::aes(linetype = "More concentrated than random"),
+    ggplot2::geom_sf(data = outl,
+                     ggplot2::aes(linetype = .data$sig),
                      fill = NA, colour = "black", linewidth = 0.6) +
-    ggplot2::scale_linetype_manual(values = "solid", name = NULL) +
+    ggplot2::scale_linetype_manual(
+      values = c("More concentrated than random" = "solid",
+                 "Less concentrated than random" = "22"),
+      name = NULL, drop = TRUE) +
     ggplot2::theme_void() +
     legend_theme(legend_position) +
     north_arrow_layer(north_arrow) +
