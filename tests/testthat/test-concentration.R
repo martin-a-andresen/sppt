@@ -39,26 +39,138 @@ test_that("sppt_gini agrees with independent formulas", {
   expect_length(ci2, 3)
 })
 
-test_that("concentration metrics count the unit that crosses the line", {
-  x <- c(5, 3, 1, 1, 0, 0, 0, 0, 0, 0)     # 10 events in 10 units
-  m <- sppt_concentration(x)
-  expect_equal(m$pct_units_50, 10)        # 5 of 10 events in 1 unit
-  expect_equal(m$pct_units_25, 10)
-  y <- c(3, 2, 1, rep(0, 17))             # 6 events, 20 units
-  m <- sppt_concentration(y)
-  expect_equal(m$pct_units_50, 5)         # 3 >= 3
-  expect_equal(m$pct_units_50_gen, 100 / 6)
-  expect_equal(m$gini_generalized, sppt_gini(y))
-  m2 <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"))
-  expect_equal(m2$variable, c("BNER2021", "BNEC2021"))
-  expect_equal(m2$n_events, c(sum(vancouver_ct$BNER2021),
-                              sum(vancouver_ct$BNEC2021)))
-  expect_error(sppt_concentration(vancouver_ct, "nope"), "not found")
-  expect_s3_class(sppt_lorenz(y), "ggplot")
-  expect_s3_class(sppt_lorenz(y, rescale = TRUE), "ggplot")
+# Independent versions of the metrics, from the published definitions
+x50_ref <- function(x, p, gen = FALSE) {
+  xs <- sort(x, decreasing = TRUE); N <- sum(x)
+  k <- which(cumsum(xs) >= p * N)[1L]
+  100 * k / (if (gen) min(length(x), N) else length(x))
+}
+x5_ref <- function(x, gen = FALSE) {
+  xs <- sort(x, decreasing = TRUE); N <- sum(x)
+  t <- ceiling(0.05 * (if (gen) min(length(x), N) else length(x)))
+  100 * sum(xs[seq_len(t)]) / N
+}
+
+test_that("sppt_concentration metrics match their definitions", {
+  y <- c(3, 2, 1, rep(0, 17))              # 6 events, 20 units
+  cc <- sppt_concentration(y, R = 99, seed = 1, verbose = FALSE,
+                           lorenz = FALSE)
+  t <- cc$table
+  expect_equal(t$metric, c("Gini", "Generalised Gini", "50-X (% of units)",
+                           "25-X (% of units)", "Generalised 50-X",
+                           "Generalised 25-X", "5-X (% of events)",
+                           "Generalised 5-X", "Units above rank envelope (%)",
+                           "Events above rank envelope (%)"))
+  expect_equal(t$observed[1:8], c(
+    sppt_gini(y, FALSE), sppt_gini(y), x50_ref(y, .5), x50_ref(y, .25),
+    x50_ref(y, .5, TRUE), x50_ref(y, .25, TRUE), x5_ref(y), x5_ref(y, TRUE)))
+  expect_equal(t$observed[3], 5)          # 3 >= 3: one unit of 20
+  expect_equal(t$observed[5], 100 / 6)    # one of min(20, 6)
+  expect_equal(t$observed[7], 50)         # top ceiling(1) unit: 3 of 6
+  for (x in list(vancouver_ct$BNEC2021, vancouver_da$BNER2021,
+                 rpois(300, 0.1))) {
+    o <- sppt_concentration(x, R = 19, seed = 1, verbose = FALSE,
+                            lorenz = FALSE, rank = FALSE)$table$observed
+    expect_equal(o, c(sppt_gini(x, FALSE), sppt_gini(x), x50_ref(x, .5),
+                      x50_ref(x, .25), x50_ref(x, .5, TRUE),
+                      x50_ref(x, .25, TRUE), x5_ref(x), x5_ref(x, TRUE)))
+  }
+  # unbiased = FALSE gives the published (biased) Gini
+  o <- sppt_concentration(vancouver_ct, "BNER2021", unbiased = FALSE,
+                          R = 19, seed = 1, verbose = FALSE,
+                          lorenz = FALSE)$table
+  expect_equal(o$observed[2], sppt_gini(vancouver_ct$BNER2021,
+                                        unbiased = FALSE))
 })
 
-test_that("sppt_gini_test reproduces the published code with equal probability", {
+test_that("random benchmark, marginal values and p-values", {
+  x <- vancouver_ct$BNEC2021
+  w <- as.numeric(sf::st_area(vancouver_ct))
+  cc <- sppt_concentration(vancouver_ct, "BNEC2021", R = 199, seed = 7,
+                           verbose = FALSE, lorenz = FALSE)
+  t <- cc$table
+  set.seed(7)
+  d <- stats::rmultinom(199, sum(x), w)
+  g_sim <- apply(d, 2L, sppt_gini, generalized = TRUE)
+  x50_sim <- apply(d, 2L, x50_ref, p = 0.5)
+  x5_sim <- apply(d, 2L, x5_ref)
+  g <- t[t$metric == "Generalised Gini", ]
+  expect_equal(g$expected, stats::median(g_sim))
+  expect_equal(c(g$lower, g$upper),
+               unname(stats::quantile(g_sim, c(0.025, 0.975))))
+  expect_equal(g$marginal, g$observed - g$expected)
+  expect_equal(g$p_value, (1 + sum(g_sim >= g$observed - 1e-9)) / 200)
+  h <- t[t$metric == "50-X (% of units)", ]
+  expect_equal(h$expected, stats::median(x50_sim))
+  expect_equal(h$marginal, h$expected - h$observed)      # Chalfin et al.
+  expect_equal(h$p_value, (1 + sum(x50_sim <= h$observed + 1e-9)) / 200)
+  f <- t[t$metric == "5-X (% of events)", ]
+  expect_equal(f$expected, stats::median(x5_sim))
+  expect_equal(f$p_value, (1 + sum(x5_sim >= f$observed - 1e-9)) / 200)
+  expect_true(all(t$marginal[1:8] > 0))  # BNEC more concentrated than area
+  expect_true(all(t$p_value[1:8] == 1 / 200))
+})
+
+test_that("the rank envelope matches the published method", {
+  x <- vancouver_da$BNER2021
+  w <- as.numeric(sf::st_area(vancouver_da)); w <- w / sum(w)
+  set.seed(8722)
+  sim <- vapply(seq_len(200), function(i)
+    sort(as.integer(stats::rmultinom(1, sum(x), w)), decreasing = TRUE),
+    integer(length(x)))
+  up <- apply(sim, 1, stats::quantile, probs = 0.975)
+  xs <- sort(x, decreasing = TRUE)
+  cc <- sppt_concentration(vancouver_da, "BNER2021", group_col = "id",
+                           R = 200, seed = 8722, verbose = FALSE,
+                           lorenz = FALSE)
+  e <- cc$envelope
+  expect_equal(e$upper, unname(up))
+  t <- cc$table
+  expect_equal(t$observed[t$metric == "Units above rank envelope (%)"],
+               100 * sum(xs > up) / length(x))
+  expect_equal(t$observed[t$metric == "Events above rank envelope (%)"],
+               100 * sum(pmax(xs - up, 0)) / sum(x))
+  expect_equal(e$unit[1], vancouver_da$id[which.max(x)])
+  expect_length(sppt_concentration(x, R = 19, rank = FALSE, verbose = FALSE,
+                                   lorenz = FALSE)$table$metric, 8L)
+})
+
+test_that("layers, columns, defaults, printing and plots", {
+  cc <- sppt_concentration(list("Census tracts" = vancouver_ct,
+                                "Dissemination areas" = vancouver_da),
+                           c("BNER2021", "BNEC2021"), R = 19, seed = 1,
+                           verbose = FALSE, lorenz = FALSE)
+  expect_equal(unique(cc$table$layer), c("Census tracts",
+                                         "Dissemination areas"))
+  expect_equal(nrow(cc$table), 2 * 2 * 10)
+  expect_length(cc$lorenz, 4L)
+  expect_identical(as.data.frame(cc), cc$table)
+  expect_output(print(cc), "Hipp and Kim")
+  expect_output(print(cc), "Dissemination areas \\(1,016 units")
+  expect_warning(sppt_concentration(list(a = vancouver_ct,
+                                         b = data.frame(z = 1:5)),
+                                    "BNER2021", R = 19, verbose = FALSE,
+                                    lorenz = FALSE), "skipped")
+  d <- sf::st_drop_geometry(vancouver_ct)
+  expect_silent(r <- sppt_concentration(d, "BNER2021", R = 19,
+                                        verbose = FALSE, lorenz = FALSE))
+  expect_match(r$random, "equal probability")
+  expect_error(sppt_concentration(d, "BNER2021", random_by = "exposure",
+                                  verbose = FALSE), "needs an sf layer")
+  expect_error(sppt_concentration(vancouver_ct, "nope", verbose = FALSE),
+               "not found")
+  expect_error(sppt_concentration(vancouver_ct, "BNER2021", R = 5),
+               "at least 19")
+  pdf(NULL)
+  on.exit(grDevices::dev.off())
+  expect_s3_class(plot(cc, variable = "BNEC2021",
+                       layer = "Dissemination areas"), "ggplot")
+  expect_s3_class(plot(cc, "envelope"), "ggplot")
+  expect_s3_class(sppt_lorenz(c(3, 1, 1, rep(0, 150)), rescale = TRUE),
+                  "ggplot")
+})
+
+test_that("sppt_gini_local reproduces the published code with equal probability", {
   x <- vancouver_da$BNER2021
   N <- sum(x); n <- length(x)
   set.seed(221220)
@@ -67,9 +179,10 @@ test_that("sppt_gini_test reproduces the published code with equal probability",
                                     unbiased = FALSE))
   set.seed(221220)
   sims <- replicate(200, stats::rmultinom(1, N, rep(1, n)))[, 1, ]
-  g <- sppt_gini_test(vancouver_da, "BNER2021", unbiased = FALSE,
-                      R = 200, seed = 221220, verbose = FALSE)
-  t <- attr(g, "gini_test")
+  g <- sppt_gini_local(vancouver_da, "BNER2021", random_by = "units",
+                       unbiased = FALSE, R = 200, seed = 221220,
+                       verbose = FALSE)
+  t <- attr(g, "gini_local")
   expect_equal(t$gini, sppt_gini(x, unbiased = FALSE))
   expect_equal(t$expected, stats::median(g_ref))
   expect_equal(c(t$lower, t$upper),
@@ -82,50 +195,106 @@ test_that("sppt_gini_test reproduces the published code with equal probability",
   expect_equal(sum(g$BNER2021_expected), N)
   expect_output(print(g), "Marginal Gini")
   sub <- sf::st_drop_geometry(g)[, c("id", "BNER2021_local")]
-  expect_false(any(grepl("Gini Test", capture.output(print(head(sub))))))
+  expect_false(any(grepl("Local Gini", capture.output(print(head(sub))))))
 })
 
-test_that("sppt_gini_test uses units by default, exposure on request", {
-  g0 <- sppt_gini_test(vancouver_ct, "BNER2021", R = 99, seed = 1,
-                       verbose = FALSE)
-  expect_equal(g0$BNER2021_expected, rep(sum(vancouver_ct$BNER2021) / 127, 127))
-  expect_true(attr(g0, "gini_test_meta")$unbiased)
-  g <- sppt_gini_test(vancouver_ct, c("BNER2021", "BNEC2021"), R = 99,
-                      random_by = "exposure", seed = 1, verbose = FALSE)
+test_that("sppt_gini_local uses exposure by default", {
+  g <- sppt_gini_local(vancouver_ct, c("BNER2021", "BNEC2021"), R = 99,
+                       seed = 1, verbose = FALSE)
   a <- as.numeric(sf::st_area(vancouver_ct))
   expect_equal(g$BNER2021_expected, sum(vancouver_ct$BNER2021) * a / sum(a))
-  expect_equal(attr(g, "gini_test")$variable, c("BNER2021", "BNEC2021"))
-  expect_true(grepl("area", attr(g, "gini_test_meta")$random))
+  expect_true(grepl("area", attr(g, "gini_local_meta")$random))
+  g0 <- sppt_gini_local(vancouver_ct, "BNER2021", random_by = "units",
+                        R = 99, seed = 1, verbose = FALSE)
+  expect_equal(g0$BNER2021_expected, rep(sum(vancouver_ct$BNER2021) / 127, 127))
   d <- sf::st_drop_geometry(vancouver_ct)
-  expect_error(sppt_gini_test(d, "BNER2021", random_by = "exposure"),
+  expect_silent(sppt_gini_local(d, "BNER2021", R = 99, verbose = FALSE))
+  expect_error(sppt_gini_local(d, "BNER2021", random_by = "exposure"),
                "needs an sf layer")
-  expect_silent(sppt_gini_test(d, "BNER2021", R = 99, verbose = FALSE))
-  expect_error(sppt_gini_test(vancouver_ct, "BNER2021", R = 5), "at least 19")
-  expect_error(sppt_gini_test(vancouver_ct, "BNER2021", level = 2), "level")
+  expect_error(sppt_gini_local(vancouver_ct, "BNER2021", level = 2), "level")
   pdf(NULL)
   on.exit(grDevices::dev.off())
   expect_s3_class(plot(g, "BNEC2021"), "ggplot")
 })
 
-test_that("sppt_envelope matches the published rank envelope", {
-  x <- vancouver_da$BNER2021
-  w <- as.numeric(sf::st_area(vancouver_da)); w <- w / sum(w)
-  set.seed(8722)
-  sim <- vapply(seq_len(200), function(i)
-    sort(as.integer(stats::rmultinom(1, sum(x), w)), decreasing = TRUE),
-    integer(length(x)))
-  up <- apply(sim, 1, stats::quantile, probs = 0.975)
-  xs <- sort(x, decreasing = TRUE)
-  e <- sppt_envelope(vancouver_da, "BNER2021", group_col = "id", R = 200,
-                     seed = 8722, verbose = FALSE)
-  expect_equal(e$detail$upper, unname(up))
-  expect_equal(e$summary$n_over, sum(xs > up))
-  expect_equal(e$summary$pct_events_over, 100 * sum(pmax(xs - up, 0)) / sum(x))
-  expect_equal(e$summary$n_over + e$summary$n_under + e$summary$n_within,
-               nrow(vancouver_da))
-  expect_equal(e$detail$unit[1], vancouver_da$id[which.max(x)])
-  expect_output(print(e), "Rank Envelope")
+nested_da <- function() {
+  da <- vancouver_da
+  cen <- suppressWarnings(sf::st_centroid(sf::st_geometry(da)))
+  hit <- sf::st_intersects(cen, vancouver_ct)
+  da$ct <- vancouver_ct$id[vapply(hit, function(h)
+    if (length(h)) h[1L] else NA_integer_, 1L)]
+  da[!is.na(da$ct), ]
+}
+
+test_that("sppt_gini_nested tests each nest against its own allocation", {
+  da <- nested_da()
+  ng <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", R = 99, seed = 3,
+                         verbose = FALSE, create_maps = FALSE)
+  r <- ng$nests
+  key <- as.character(da$ct)
+  ev <- as.vector(tapply(da$BNEC2021, key, sum)[r$nest])
+  nu <- as.vector(tapply(da$BNEC2021, key, length)[r$nest])
+  expect_equal(r$eligible, ev >= 5 & nu >= 5)
+  expect_true(all(is.na(r$gini[!r$eligible])))
+  ok <- which(r$eligible)
+  for (k in ok[1:5]) {
+    i <- which(key == r$nest[k])
+    expect_equal(r$gini[k], sppt_gini(da$BNEC2021[i]))
+  }
+  # the first eligible nest's random benchmark, reproduced
+  set.seed(3)
+  for (k in ok) {
+    i <- which(key == r$nest[k])
+    w <- as.numeric(sf::st_area(da[i, ]))
+    d <- stats::rmultinom(99, sum(da$BNEC2021[i]), w)
+    g <- apply(d, 2L, sppt_gini)
+    if (k == ok[1L]) {
+      expect_equal(r$expected[k], stats::median(g))
+      expect_equal(r$p_value[k],
+                   (1 + sum(g >= r$gini[k] - 1e-9)) / 100)
+      break
+    }
+  }
+  expect_equal(r$marginal, r$gini - r$expected)
+  expect_equal(r$p_adj, r$p_value)
+  expect_equal(r$significant, r$eligible & r$p_value <= 0.05 &
+                 !is.na(r$p_value))
+  s <- ng$summary
+  expect_equal(s$n_eligible, length(ok))
+  expect_equal(s$mean_gini, mean(r$gini[ok]))
+  expect_equal(s$city_gini, sppt_gini(da$BNEC2021))
+  expect_equal(nrow(ng$map_data), length(unique(key)))   # dissolved
+  expect_output(print(ng), "City-wide Gini")
+})
+
+test_that("sppt_gini_nested corrections, R = \"auto\" and maps", {
+  da <- nested_da()
+  ng <- sppt_gini_nested(da, "BNEC2021", nest_col = "ct", correction = "BY",
+                         seed = 3, verbose = FALSE, create_maps = FALSE)
+  m <- sum(ng$nests$eligible)
+  expect_true(1 / (ng$R + 1) <= 0.05 / (m * sum(1 / seq_len(m))))
+  ok <- ng$nests$eligible
+  expect_equal(ng$nests$p_adj[ok],
+               stats::p.adjust(ng$nests$p_value[ok], "BY"))
+  expect_equal(nested_R("auto", 100, "none", 0.05), 999L)
+  # rounded up to end in 999, as B in sppt()
+  expect_equal(nested_R("auto", 100, "bonferroni", 0.05), 2999L)
+  expect_warning(r <- nested_R("auto", 20000, "BY", 0.05), "capped")
+  expect_equal(r, 99999L)
+  ct <- vancouver_ct; ct$ct <- ct$id
+  ng2 <- sppt_gini_nested(da, c("BNER2021", "BNEC2021"), nest_col = "ct",
+                          nest_data = ct, R = 99, min_events = 10,
+                          seed = 1, verbose = FALSE, create_maps = FALSE)
+  expect_equal(unique(ng2$nests$variable), c("BNER2021", "BNEC2021"))
+  expect_true(all(ng2$nests$n_events[ng2$nests$eligible] >= 10))
   pdf(NULL)
   on.exit(grDevices::dev.off())
-  expect_s3_class(plot(e), "ggplot")
+  expect_s3_class(plot(ng2, variable = "BNER2021"), "ggplot")
+  expect_error(sppt_gini_nested(da, "BNEC2021", nest_col = "nope"),
+               "nest_col")
+  expect_error(sppt_gini_nested(da, "BNEC2021", nest_col = "ct",
+                                min_units = 1), "at least 2")
+  ln <- sf::st_drop_geometry(da)
+  expect_null(sppt_gini_nested(ln, "BNEC2021", nest_col = "ct", R = 19,
+                               verbose = FALSE)$map_data)
 })

@@ -22,9 +22,16 @@ first period and classifies unit-level trajectories.
 share of events that would have to move for the patterns to test as the
 same.
 \item \code{\link[=sppt_map]{sppt_map()}} redraws the maps from either analysis with a chosen layout.
-\item \code{\link[=sppt_concentration]{sppt_concentration()}}, \code{\link[=sppt_gini]{sppt_gini()}} and \code{\link[=sppt_lorenz]{sppt_lorenz()}} measure crime
-concentration; \code{\link[=sppt_gini_test]{sppt_gini_test()}} and \code{\link[=sppt_envelope]{sppt_envelope()}} test it against
-random allocation.
+\item \code{\link[=sppt_concentration]{sppt_concentration()}} measures crime concentration with the standard
+metrics (the Gini and generalised Gini, 50-X, 25-X and 5-X with their
+generalised forms, and the rank envelope), each against random
+allocation, and draws the Lorenz curves.
+\item \code{\link[=sppt_gini_local]{sppt_gini_local()}} finds the units driving concentration, and
+\code{\link[=sppt_gini_nested]{sppt_gini_nested()}} measures concentration within each higher-level
+unit (street segments within neighbourhoods, for example), both
+against random allocation and mappable.
+\item \code{\link[=sppt_gini]{sppt_gini()}} and \code{\link[=sppt_lorenz]{sppt_lorenz()}} give the Gini and the Lorenz curve of
+a single vector of counts.
 }
 }
 \references{

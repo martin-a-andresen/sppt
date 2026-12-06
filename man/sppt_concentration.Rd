@@ -2,43 +2,182 @@
 % Please edit documentation in R/concentration.R
 \name{sppt_concentration}
 \alias{sppt_concentration}
-\title{Crime concentration metrics}
+\alias{print.sppt_concentration}
+\alias{as.data.frame.sppt_concentration}
+\alias{plot.sppt_concentration}
+\title{Crime concentration metrics against random allocation}
 \usage{
-sppt_concentration(data, count_col = NULL, unbiased = TRUE)
+sppt_concentration(
+  data,
+  count_col = NULL,
+  random_by = "exposure",
+  R = 999L,
+  level = 0.95,
+  rank = TRUE,
+  unbiased = TRUE,
+  lorenz = TRUE,
+  group_col = NULL,
+  seed = NULL,
+  verbose = TRUE
+)
+
+\method{print}{sppt_concentration}(x, ...)
+
+\method{as.data.frame}{sppt_concentration}(x, row.names = NULL, optional = FALSE, ...)
+
+\method{plot}{sppt_concentration}(
+  x,
+  type = c("lorenz", "envelope"),
+  variable = NULL,
+  layer = NULL,
+  log = TRUE,
+  ...
+)
 }
 \arguments{
-\item{data}{A data frame or \code{sf} object with the counts, or a numeric
-vector of counts.}
+\item{data}{An \code{sf} object or data frame with the counts, a numeric
+vector of counts, or a named list of layers, for example
+\code{list("Street segments" = segs, "Census tracts" = cts)}. The names
+label the tables.}
 
-\item{count_col}{Character. One or more count columns of \code{data}. Ignored
-when \code{data} is a vector.}
+\item{count_col}{Character. One or more count columns. Every combination
+of count column and layer gets its own table; a column missing from a
+layer is skipped with a warning.}
 
-\item{unbiased}{Logical. Unbiased Gini (see \code{\link[=sppt_gini]{sppt_gini()}})? Default
-\code{TRUE}.}
+\item{random_by}{\code{"exposure"} (default: area for polygons, length for
+lines), \code{"units"} (equal probability) or the name of a non-negative
+numeric column, as in \code{\link[=sppt]{sppt()}}. Layers without geometry (and vectors)
+use \code{"units"} unless \code{random_by} names a column.}
+
+\item{R}{Number of random allocations. Default 999.}
+
+\item{level}{Width of the envelopes. Default 0.95 (2.5th and 97.5th
+percentiles).}
+
+\item{rank}{Logical. Add the rank envelope? Default \code{TRUE}.}
+
+\item{unbiased}{Logical. Unbiased Gini coefficients, so that all events
+in one unit give exactly 1 (see \code{\link[=sppt_gini]{sppt_gini()}})? Default \code{TRUE}.}
+
+\item{lorenz}{Logical. Draw the regular and generalised Lorenz curves?
+Default \code{TRUE}. They are stored in element \code{lorenz} either way.}
+
+\item{group_col}{Optional unit identifier column, carried into the rank
+envelope detail.}
+
+\item{seed}{Optional random seed.}
+
+\item{verbose}{Logical. Print the tables? Default \code{TRUE}.}
+
+\item{x}{A result of \code{sppt_concentration()}.}
+
+\item{...}{Unused.}
+
+\item{row.names, optional}{Unused; for compatibility.}
+
+\item{type}{\code{"lorenz"} (default) or \code{"envelope"}.}
+
+\item{variable, layer}{The count column and layer to plot. Default the
+first.}
+
+\item{log}{Logical. For the rank envelope, a logarithmic count axis
+(counts plus one)? Default \code{TRUE}.}
 }
 \value{
-A data frame with one row per count column: \code{variable},
-\code{n_units}, \code{n_events}, \code{gini}, \code{gini_generalized}, \code{pct_units_50},
-\code{pct_units_25}, \code{pct_units_50_gen} and \code{pct_units_25_gen}.
+An object of class \code{sppt_concentration}, a list with
+\itemize{
+\item \code{table}: one row per layer, count column and metric, with \code{layer},
+\code{variable}, \code{n_units}, \code{n_events}, \code{metric}, \code{observed}, \code{expected},
+\code{lower}, \code{upper}, \code{marginal}, \code{p_value} and \code{source};
+\item \code{lorenz}: a named list of Lorenz curve plots, one per layer and
+count column;
+\item \code{envelope}: with \code{rank = TRUE}, the rank envelope by rank (\code{layer},
+\code{variable}, \code{unit}, \code{rank}, \code{actual}, \code{lower}, \code{upper}, \code{excess},
+positive above the envelope and negative below);
+\item \code{R}, \code{level}, \code{random}, \code{unbiased} and \code{sources}.
+}
+
+\code{as.data.frame()} returns \code{table}; \code{plot()} draws a Lorenz curve or a
+rank envelope.
 }
 \description{
-For each count column: the Gini and generalised Gini coefficients
-(\code{\link[=sppt_gini]{sppt_gini()}}), and the percentage of units that hold 50 and 25 per
-cent of the events (Weisburd 2015), also in the generalised form of
-Andresen and Weisburd (2026), which divides by the number of units that
-could hold an event, \eqn{\min(n, N)}.
+One table of crime concentration metrics for each count column and
+layer, each metric with its value expected under random allocation, the
+2.5th and 97.5th percentiles of that random distribution, the marginal
+value (how far the observed value lies beyond random) and a one-sided
+p-value. All metrics are computed from the same random allocations. The
+regular and generalised Lorenz curves are drawn as well.
+
+The metrics are:
+\itemize{
+\item the Gini coefficient and the generalised Gini of Bernasco and
+Steenbeek (2017), for when there are fewer events than units
+(\code{\link[=sppt_gini]{sppt_gini()}});
+\item 50-X and 25-X, the percentage of units that hold 50 and 25 per cent of
+the events (Weisburd 2015), and their generalised forms, which divide
+by the number of units that could hold an event, \eqn{\min(n, N)}
+(Andresen and Weisburd 2026);
+\item 5-X, the percentage of events in the busiest 5 per cent of units (Hipp
+and Kim 2017), and its generalised form, the busiest 5 per cent of
+\eqn{\min(n, N)} units;
+\item with \code{rank = TRUE} (default), the rank envelope: the busiest unit is
+compared with the busiest unit under random allocation, the second
+with the second, and so on, giving the percentage of units above their
+rank's envelope and the percentage of events above the envelope
+(Andresen, under review).
+}
 }
 \details{
-The percentage of units holding a share of the events counts the
-smallest number of units, taken in decreasing order of counts, whose
-events reach at least that share, so the unit that crosses the line is
-included. All units are counted in the denominator, including those
-with no events.
+\strong{Random allocation.} The observed total of each count column is
+allocated at random \code{R} times (a multinomial allocation), by default in
+proportion to exposure: area for polygons and length for lines such as
+street segments. \code{random_by = "units"} gives every unit equal
+probability, and a column name allocates in proportion to that column
+(population, for example). For each metric, the expected value is the
+median over the allocations and the envelope is their 2.5th and 97.5th
+percentiles (\code{level}).
+
+\strong{Marginal values and p-values.} The marginal value is positive when
+the observed value is more concentrated than random: observed minus
+expected for the Gini coefficients, 5-X and the rank envelope, and
+expected minus observed for 50-X and 25-X, where fewer units means more
+concentration. For the Gini rows this is the marginal Gini of Gao and
+Andresen (2025), and for 50-X the marginal crime concentration of
+Chalfin, Kaplan and Cuellar (2021). The p-value is one-sided, the share
+of allocations at least as concentrated as the observed value,
+\eqn{(1 + r)/(R + 1)}, so the smallest attainable value is
+\eqn{1/(R + 1)}.
+
+\strong{Counting units.} The units holding a share of the events are counted
+in decreasing order of counts, and the unit that crosses the line is
+included. The busiest 5 per cent of units is rounded up to the next whole
+unit. All units are counted in the denominators, including those with no
+events.
+
+\strong{Rank envelope.} Each allocation is sorted in decreasing order, and
+the central \code{level} share of the counts at each rank is the envelope for
+that rank. Location plays no part, so the rank envelope asks whether the
+events are more concentrated than chance, not where. Its expected values
+and p-values compare each allocation with the same envelope. The detail
+by rank is stored in element \code{envelope}.
 }
 \examples{
-sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"))
+\donttest{
+cc <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"),
+                         seed = 1)
+as.data.frame(cc)
+plot(cc, "envelope", variable = "BNEC2021")
+
+# Two scales at once
+sppt_concentration(list("Census tracts" = vancouver_ct,
+                        "Dissemination areas" = vancouver_da),
+                   "BNER2021", lorenz = FALSE, seed = 1)
+}
 }
 \references{
+Andresen, M.A. (under review). European Journal on Criminal Policy and
+Research. Full reference to be added on acceptance.
+
 Andresen, M.A. and Weisburd, D. (2026). Ockham's razor and the
 measurement of crime concentrations at places. \emph{Journal of Quantitative
 Criminology}, 42(3), 569-588.
@@ -48,9 +187,26 @@ Implications for evaluating the law of crime concentration at place.
 \emph{Journal of Quantitative Criminology}, 33(3), 451-467.
 \doi{10.1007/s10940-016-9324-7}
 
+Chalfin, A., Kaplan, J. and Cuellar, M. (2021). Measuring marginal crime
+concentration: A new solution to an old problem. \emph{Journal of Research in
+Crime and Delinquency}, 58(4), 467-504.
+
+Gao, Y. and Andresen, M.A. (2025). Generalized Gini coefficient, its
+statistical significance, and the local areas driving the global
+result. \emph{Journal of Criminal Justice}, 101, 102524.
+\doi{10.1016/j.jcrimjus.2025.102524}
+
+Gini, C. (1912). \emph{Variabilità e mutabilità}.
+
+Hipp, J.R. and Kim, Y.-A. (2017). Measuring crime concentration across
+cities of varying sizes: Complications based on the spatial and temporal
+scale employed. \emph{Journal of Quantitative Criminology}, 33, 595-632.
+\doi{10.1007/s10940-016-9328-3}
+
 Weisburd, D. (2015). The law of crime concentration and the criminology
 of place. \emph{Criminology}, 53(2), 133-157. \doi{10.1111/1745-9125.12070}
 }
 \seealso{
-\code{\link[=sppt_gini]{sppt_gini()}}, \code{\link[=sppt_gini_test]{sppt_gini_test()}}, \code{\link[=sppt_envelope]{sppt_envelope()}}
+\code{\link[=sppt_gini_local]{sppt_gini_local()}}, \code{\link[=sppt_gini_nested]{sppt_gini_nested()}}, \code{\link[=sppt_gini]{sppt_gini()}},
+\code{\link[=sppt_lorenz]{sppt_lorenz()}}
 }

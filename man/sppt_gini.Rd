@@ -77,5 +77,5 @@ sparse data situations. R package version 0.1.2.
 \url{https://github.com/wsteenbeek/lorenzgini}
 }
 \seealso{
-\code{\link[=sppt_concentration]{sppt_concentration()}}, \code{\link[=sppt_lorenz]{sppt_lorenz()}}, \code{\link[=sppt_gini_test]{sppt_gini_test()}}
+\code{\link[=sppt_concentration]{sppt_concentration()}}, \code{\link[=sppt_lorenz]{sppt_lorenz()}}, \code{\link[=sppt_gini_local]{sppt_gini_local()}}
 }

@@ -24,15 +24,18 @@ such as crimes counted by census tract.
 
 Crime concentration:
 
-* `sppt_concentration()` gives the Gini and generalised Gini coefficients
-  and the share of units holding 50 and 25 per cent of events (also in
-  generalised form); `sppt_gini()` and `sppt_lorenz()` give the Gini with a
-  bootstrap interval and the Lorenz curve.
-* `sppt_gini_test()` tests the generalised Gini against random allocation
-  (marginal Gini and marginal concentration) and maps the units driving the
-  result.
-* `sppt_envelope()` compares the sorted counts with the same ranks under
-  random allocation.
+* `sppt_concentration()` gives the standard crime concentration metrics,
+  each against random allocation (expected value, envelope, marginal value
+  and one-sided p-value): the Gini and generalised Gini; 50-X, 25-X and 5-X
+  with their generalised forms; and the rank envelope. It takes several
+  count columns and spatial scales at once and draws the Lorenz curves.
+* `sppt_gini_local()` tests the generalised Gini against random
+  allocation and maps the units driving the result (Gao and Andresen 2025).
+* `sppt_gini_nested()` measures concentration within each higher-level
+  unit, such as street segments within neighbourhoods (O'Brien 2019), each
+  nest against its own random allocation, and maps it.
+* `sppt_gini()` and `sppt_lorenz()` give the Gini with a bootstrap
+  interval and the Lorenz curve of a single vector of counts.
 
 ## Installation
 
