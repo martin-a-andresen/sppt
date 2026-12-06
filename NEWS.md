@@ -71,9 +71,30 @@
   `"p_first_last"`. With `use_percentages = FALSE` the permutation test
   compares counts: given a unit's events in the two periods, the later
   count is binomial with probability 1/2 under equal expected counts.
+* Crime concentration, rebuilt around one set of random allocations:
+  * `sppt_concentration()` now reports, for each count column and layer,
+    the Gini and generalised Gini, 50-X, 25-X and 5-X (Hipp and Kim 2017)
+    with their generalised forms, and the rank envelope (`rank = TRUE`),
+    each with its expected value under random allocation, the 2.5th and
+    97.5th percentiles, a marginal value (the marginal Gini of Gao and
+    Andresen 2025 and the marginal concentration of Chalfin et al. 2021)
+    and a one-sided p-value, all from the same allocations. Several count
+    columns and layers (a named list) give a table for each combination,
+    with footnoted sources. The regular and generalised Lorenz curves are
+    drawn and stored. Allocation is in proportion to exposure by default.
+  * `sppt_gini_local()` (formerly `sppt_gini_test()`) allocates in
+    proportion to exposure by default; `random_by = "units"` reproduces
+    Gao and Andresen (2025).
+  * `sppt_gini_nested()`: nested Gini coefficients (O'Brien 2019), each
+    nest against its own random allocation, with a marginal Gini, a
+    one-sided p-value, an optional multiple testing correction
+    (`R = "auto"` rises to match it) and a map of the nests.
 
 ## Removed
 
+* `sppt_envelope()`, now part of `sppt_concentration()`, and
+  `sppt_gini_test()`, renamed `sppt_gini_local()`. Neither was released
+  on CRAN.
 * Confidence tiers (column `confidence_tier`, the `"tiers"` map and the
   widespread-shift note) and the local Moran outlines (columns `moran_hh`,
   `moran_ll`, `moran_cluster`). The outlines could include units that

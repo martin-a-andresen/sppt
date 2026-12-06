@@ -142,25 +142,31 @@ indistinguishable from that random allocation.
 
 ## Crime concentration
 
-The package also measures how concentrated one pattern is. `sppt_concentration()`
-gives the Gini and generalised Gini coefficients and the share of units that
-hold 50 and 25 per cent of the events, in the original and generalised forms.
+The package also measures how concentrated one pattern is. Concentration
+can arise by chance, above all when there are few events per unit, so
+`sppt_concentration()` reports each metric against random allocations of the
+same events: the Gini and generalised Gini, 50-X and 25-X (the share of units
+holding 50 and 25 per cent of the events), 5-X (the share of events in the
+busiest 5 per cent of units), the generalised forms of each, and the rank
+envelope. Each metric gets its expected value, the 2.5th and 97.5th
+percentiles, a marginal value (positive when more concentrated than random)
+and a one-sided p-value. Events are allocated in proportion to area for
+polygons, or length for lines such as street segments, as in `sppt()`;
+`random_by` can change that, for example to a population column. Several
+count columns and several spatial scales can be given at once.
 
 ```{r concentration}
-sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"))
+cc <- sppt_concentration(vancouver_ct, c("BNER2021", "BNEC2021"),
+                         lorenz = FALSE, seed = 1)
 ```
 
-Concentration can arise by chance, above all when there are few events per
-unit. `sppt_gini_test()` compares the generalised Gini with random
-allocations of the same events, reports the marginal Gini (observed minus
-expected) and marks the units holding more or fewer events than random.
-`sppt_envelope()` makes the same comparison rank by rank. The Gini test gives
-every unit equal probability by default, since the Gini treats each unit as one
-place; the envelope allocates in proportion to area or length, as `sppt()` does.
-Either can use `random_by` to change that, for example to a population column.
+`sppt_gini_local()` finds the units holding more or fewer events than random
+(Gao and Andresen 2025), and `sppt_gini_nested()` measures concentration within
+each higher-level unit, such as dissemination areas within census tracts, each
+against its own random allocation (O'Brien 2019), with a map of the nests.
 
-```{r gini-test}
-g <- sppt_gini_test(vancouver_ct, "BNEC2021", R = 499, seed = 1)
+```{r gini-local}
+g <- sppt_gini_local(vancouver_ct, "BNEC2021", R = 499, seed = 1)
 ```
 
 ## Counts rather than shares
