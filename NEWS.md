@@ -81,9 +81,10 @@
     marginal Gini of Gao and Andresen 2025 and the marginal concentration
     of Chalfin et al. 2021) and a p-value, all from the same allocations.
     `alternative` gives one-sided (`"greater"`, default, or `"less"`) or
-    two-sided p-values. The printed table notes when the units above the
-    rank envelope are less busy than those below it, so that they are a
-    departure from random (a more even pattern), not concentration. Several count
+    two-sided p-values. The printed table notes when units are above the
+    rank envelope but the marginal Gini is negative: they are then a
+    departure from random (a more even pattern), not concentration, as is
+    common for areas weighted by land area. Several count
     columns and layers (a named list) give a table for each combination,
     with footnoted sources. The regular and generalised Lorenz curves are
     drawn and stored. Allocation is in proportion to exposure by default.

@@ -232,12 +232,14 @@ units_for_share <- function(x, p, generalized = FALSE) {
 #'
 #' Units above the envelope are concentrated only when they are the busiest
 #' units. When the random allocation is more unequal than the observed
-#' counts (with exposure weighting, one very large unit can receive more
-#' events at random than any unit holds), the busiest units fall below
-#' their envelopes and units further down sit above theirs: the pattern is
-#' more even than random, not more concentrated. When the units above the
-#' envelope have a higher median rank (are less busy) than the units below
-#' it, the printed table says so, and element `notes` holds the message.
+#' counts, the busiest units fall below their envelopes and units further
+#' down sit above theirs: the pattern is more even than random, not more
+#' concentrated. This is common for areas weighted by land area, where one
+#' very large unit can receive more events at random than any unit holds;
+#' the rank envelope is designed for street segments. When units are above
+#' the envelope but the generalised Gini is lower than expected under
+#' random allocation (a negative marginal Gini), the printed table says so,
+#' and element `notes` holds the message.
 #'
 #' @param data An `sf` object or data frame with the counts, a numeric
 #'   vector of counts, or a named list of layers, for example
@@ -389,10 +391,13 @@ sppt_concentration <- function(data, count_col = NULL, random_by = "exposure",
           layer = ly, variable = nm, unit = ids[order(x, decreasing = TRUE)],
           rank = seq_len(n), actual = xs, lower = rk$lower,
           upper = rk$upper, excess = rk$excess, class = rk$class)
-        if (!is.null(rk$note)) notes[[key]] <- rk$note
       }
       rows[[key]] <- metric_rows(ly, nm, n, N, obs, sim, level, R,
                                  alternative)
+      if (rank) {
+        nt <- rank_note(rows[[key]])
+        if (!is.null(nt)) notes[[key]] <- nt
+      }
       plots[[paste0(nm, " (", ly, ")")]] <-
         lorenz_pair(x, title = paste0(nm, ", ", ly))
     }
@@ -501,25 +506,9 @@ rank_envelope <- function(S, xs, n, N, level) {
   below <- xs < lower
   sim_above <- 100 * colSums(S > up_k) / n
   sim_below <- 100 * colSums(S < lo_k) / n
-  # Units above are concentrated only if they are the busiest units
-  note <- NULL
-  if (any(above) && any(below)) {
-    ma <- stats::median(which(above))
-    mb <- stats::median(which(below))
-    if (ma > mb)
-      note <- sprintf(paste(
-        "The units above the rank envelope are less busy than the units",
-        "below it (median rank %s against %s): the busiest units hold fewer",
-        "events than random allocation gives the busiest units, and units",
-        "further down hold more. The pattern is more even than random at",
-        "the top, so read units above the envelope here as a departure from",
-        "random, not as concentration."),
-        format(ma, big.mark = ","), format(mb, big.mark = ","))
-  }
   list(lower = lower, upper = upper,
        excess = ifelse(above, xs - upper, ifelse(below, xs - lower, 0)),
        class = ifelse(above, "above", ifelse(below, "below", "within")),
-       note = note,
        obs = list(rank_units = 100 * sum(above) / n,
                   rank_events = 100 * sum(pmax(xs - upper, 0)) / N,
                   rank_below = 100 * sum(below) / n,
@@ -528,6 +517,25 @@ rank_envelope <- function(S, xs, n, N, level) {
                   rank_events = 100 * colSums(pmax(S - up_k, 0)) / N,
                   rank_below = sim_below,
                   rank_within = 100 - sim_above - sim_below))
+}
+
+# Units above the rank envelope are concentrated only if they are the
+# busiest units. When the generalised Gini says the counts are less
+# concentrated than random allocation, units above the envelope are a
+# departure from random (a more even pattern), so the table says so.
+rank_note <- function(t) {
+  above <- t$observed[t$metric == "Units above rank envelope (%)"]
+  mg <- t$marginal[t$metric == "Generalised Gini"]
+  if (!length(above) || !length(mg) || is.na(mg) || above <= 0 || mg >= 0)
+    return(NULL)
+  sprintf(paste(
+    "%.2f%% of units are above the rank envelope, but the generalised Gini",
+    "is lower than under random allocation (marginal Gini %.4f): the",
+    "pattern is more even than random. The units above are not the busiest",
+    "places but units holding more events than random allocation gives",
+    "units of their rank, so read them as a departure from random, not as",
+    "concentration. This is common for areas weighted by land area; the",
+    "rank envelope is designed for street segments."), above, mg)
 }
 
 # Metric labels, the direction of concentration (+1: larger is more

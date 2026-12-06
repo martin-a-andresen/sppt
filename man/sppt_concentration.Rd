@@ -186,12 +186,14 @@ detail by rank is stored in element \code{envelope}.
 
 Units above the envelope are concentrated only when they are the busiest
 units. When the random allocation is more unequal than the observed
-counts (with exposure weighting, one very large unit can receive more
-events at random than any unit holds), the busiest units fall below
-their envelopes and units further down sit above theirs: the pattern is
-more even than random, not more concentrated. When the units above the
-envelope have a higher median rank (are less busy) than the units below
-it, the printed table says so, and element \code{notes} holds the message.
+counts, the busiest units fall below their envelopes and units further
+down sit above theirs: the pattern is more even than random, not more
+concentrated. This is common for areas weighted by land area, where one
+very large unit can receive more events at random than any unit holds;
+the rank envelope is designed for street segments. When units are above
+the envelope but the generalised Gini is lower than expected under
+random allocation (a negative marginal Gini), the printed table says so,
+and element \code{notes} holds the message.
 }
 \examples{
 \donttest{

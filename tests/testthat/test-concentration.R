@@ -144,17 +144,24 @@ test_that("alternative gives one- and two-sided p-values", {
                "alternative")
 })
 
-test_that("the rank envelope says when units above are not the busiest", {
+test_that("the rank envelope notes units above when the Gini says less concentrated", {
   cc <- sppt_concentration(vancouver_da, c("BNER2003", "BNEC2003"), R = 199,
                            seed = 1, verbose = FALSE, lorenz = FALSE)
   key_r <- paste("vancouver_da", "BNER2003", sep = "\r")
   key_c <- paste("vancouver_da", "BNEC2003", sep = "\r")
   expect_match(cc$notes[[key_r]], "departure from random")
   expect_null(cc$notes[[key_c]])
-  e <- cc$envelope[cc$envelope$variable == "BNER2003", ]
-  expect_true(stats::median(which(e$class == "above")) >
-                stats::median(which(e$class == "below")))
-  expect_output(print(cc), "Note: The units above")
+  t <- cc$table
+  mg <- t$marginal[t$variable == "BNER2003" & t$metric == "Generalised Gini"]
+  expect_true(mg < 0)
+  expect_match(cc$notes[[key_r]], sprintf("%.4f", mg), fixed = TRUE)
+  expect_output(print(cc), "Note: 6[0-9.]+% of units are above")
+  # no note when the Gini says more concentrated, even if units further
+  # down are above the envelope too
+  expect_null(rank_note(t[t$variable == "BNEC2003", ]))
+  tt <- t[t$variable == "BNEC2003", ]
+  tt$marginal[tt$metric == "Generalised Gini"] <- -0.01
+  expect_match(rank_note(tt), "more even than random")
 })
 
 test_that("the rank envelope matches the published method", {
