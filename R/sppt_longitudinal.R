@@ -61,7 +61,10 @@
 #'   Not used otherwise. `"auto"` chooses it from `alpha`
 #'   as in [sppt()]: 4999 at `alpha = 0.05`, 9999 at `alpha = 0.01`. With
 #'   bootstrap p-values memory grows with the number of periods times units
-#'   times `B`.
+#'   times `B`. The events are resampled with replacement; when a period's
+#'   events times `B` exceed \eqn{10^7}, the unit counts are drawn directly
+#'   from the equivalent multinomial distribution, which saves memory but
+#'   gives different draws for a given `seed`.
 #' @param count_col Character vector of three or more count columns, one per
 #'   period, in time order (for example `paste0("BNER", 2003:2025)`). The
 #'   first is the base period. Column names should end in the period number,
@@ -423,13 +426,24 @@ sppt_longitudinal <- function(data,
                 n_i, " events for ", count_col[i], "...")
       if (!is.null(seed)) set.seed(seed + i - 1)
 
-      # Expand events, build a sparse one-hot matrix, multiply by the
-      # multinomial weight matrix
-      event_expand_i <- rep(seq_len(N), times = obs_counts_i)
-      onehot_i <- Matrix::sparseMatrix(i = seq_len(n_i), j = event_expand_i,
-                                       x = 1, dims = c(n_i, N))
-      W_i <- stats::rmultinom(B, size = n_i, prob = rep(1 / n_i, n_i))
-      boot_counts_i <- as.matrix(Matrix::t(onehot_i) %*% W_i)
+      # Resample the events with replacement. Up to 1e7 events x samples:
+      # expand the events, build a sparse one-hot matrix and multiply by the
+      # multinomial weight matrix (the 1.1.0 draws, so seeded results
+      # reproduce). Above that, the events-by-samples weight matrix runs to
+      # gigabytes, so the unit counts are drawn directly: resampling events
+      # with replacement and counting them by unit is a multinomial draw
+      # over units with the observed shares, the same distribution.
+      if (as.numeric(n_i) * B <= 1e7) {
+        event_expand_i <- rep(seq_len(N), times = obs_counts_i)
+        onehot_i <- Matrix::sparseMatrix(i = seq_len(n_i),
+                                         j = event_expand_i,
+                                         x = 1, dims = c(n_i, N))
+        W_i <- stats::rmultinom(B, size = n_i, prob = rep(1 / n_i, n_i))
+        boot_counts_i <- as.matrix(Matrix::t(onehot_i) %*% W_i)
+      } else {
+        boot_counts_i <- stats::rmultinom(B, size = n_i,
+                                          prob = obs_counts_i / n_i)
+      }
 
       group_values_i <- if (use_percentages) {
         col_sums_i <- colSums(boot_counts_i)

@@ -238,3 +238,20 @@ test_that("envelope results only with calculate_ci = TRUE", {
     vancouver_ct, group_col = "id", count_col = paste0("BNER", 2003:2005),
     verbose = FALSE, create_maps = FALSE, clusters = FALSE)))
 })
+
+test_that("large patterns use the multinomial bootstrap and keep valid envelopes", {
+  set.seed(3)
+  ct <- vancouver_ct
+  w <- as.numeric(sf::st_area(ct))
+  for (k in 1:3) ct[[paste0("Y", k)]] <- as.integer(stats::rmultinom(1, 60000L, w))
+  # 60,000 events x 199 samples > 1e7: counts drawn as one multinomial
+  r <- suppressWarnings(sppt_longitudinal(ct, group_col = "id",
+                                          count_col = c("Y1", "Y2", "Y3"),
+                                          calculate_ci = TRUE, B = 199,
+                                          create_maps = FALSE, verbose = FALSE))
+  x <- sf::st_drop_geometry(r)
+  share <- 100 * x$Y2 / sum(x$Y2)
+  expect_false(anyNA(x[c("Y2_L", "Y2_U")]))
+  expect_true(all(x$Y2_L <= x$Y2_U))
+  expect_true(mean(share >= x$Y2_L & share <= x$Y2_U) > 0.9)
+})

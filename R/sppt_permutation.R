@@ -23,7 +23,7 @@
 #             the two periods: binomial(a + b, 1/2).
 unit_null <- function(test, a, b, Na, Nb, q = NULL) {
   if (test == "shares") {
-    m <- a + b
+    m <- as.numeric(a) + as.numeric(b)
     k <- seq.int(max(0, m - Na), min(m, Nb))
     return(list(k = k, f = stats::dhyper(k, Nb, Na, m),
                 E = if (Na + Nb > 0) m * Nb / (Na + Nb) else 0))
@@ -79,8 +79,10 @@ unit_test <- function(nl, x, type, alpha) {
 perm_tests <- function(cnt_a, cnt_b, active, alpha, type, test = "shares",
                        q = NULL) {
   n  <- length(cnt_b)
-  Na <- sum(cnt_a)
-  Nb <- sum(cnt_b)
+  # Totals as doubles: m * Nb in unit_null() overflows R's integer range
+  # (about 2.1e9) once a unit's pooled count times a pattern total exceeds it
+  Na <- as.numeric(sum(cnt_a))
+  Nb <- as.numeric(sum(cnt_b))
   p <- att <- rep(NA_real_, n)
   idx <- which(active)
   if (!length(idx)) return(list(p = p, att = att))
@@ -160,8 +162,8 @@ alloc_int <- function(total, w) {
 #    total is kept, and the redistributed counts are tested again.
 sd_one_direction <- function(test, held, moved, active, alpha, type,
                              moved_is_b, q = NULL) {
-  Nh <- sum(held)
-  Nm <- sum(moved)
+  Nh <- as.numeric(sum(held))    # doubles: held[i] * Nm overflows integers
+  Nm <- as.numeric(sum(moved))
   n_el <- sum(active)
   m_allow <- floor(alpha * n_el + 1e-9)
   pf <- function(i, t) sd_pvalue(test, held[i], t, Nh, Nm, moved_is_b, type,

@@ -502,3 +502,20 @@ test_that("S_D is on by default for permutation, off for the bootstrap", {
                       similarity = TRUE), "not defined")
   expect_error(run(similarity = NA), "TRUE or FALSE")
 })
+
+test_that("large integer counts do not overflow (p-values, sameness, S_D, Gini)", {
+  set.seed(1)
+  ct <- vancouver_ct
+  w <- as.numeric(sf::st_area(ct))
+  ct$A <- as.integer(stats::rmultinom(1, 650000L, w))
+  ct$B <- as.integer(stats::rmultinom(1, 650000L, w))
+  r <- sppt(ct, group_col = "id", count_col = c("A", "B"),
+            create_maps = FALSE, verbose = FALSE)
+  expect_false(anyNA(r$p_value))
+  s <- attr(r, "sppt_summary")
+  expect_true(is.finite(s$s_index_pv))
+  expect_true(is.finite(s$sameness$s_index))
+  x <- as.integer(stats::rmultinom(1, 650000L, rep(1, 14188)))
+  expect_equal(gini_value(x), gini_value(as.numeric(x)))
+  expect_false(is.na(gini_value(x)))
+})
