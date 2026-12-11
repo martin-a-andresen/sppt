@@ -97,6 +97,12 @@
     testing correction (`R = "auto"` rises to match it) and a map of the
     nests, outlining those more and less concentrated than random.
 
+* Fix: integer overflow with large counts. Permutation p-values, the
+  sameness test and S_D failed (NA p-values, then an error) from about
+  250,000 events per pattern, and the local Gini from about 650,000 events
+  over 14,000 units, because integer totals were multiplied past R's
+  integer range. These products are now computed as doubles; results that
+  ran before are unchanged.
 * Rank envelope rows: "Events in excess of envelope" (renamed from "Events
   above rank envelope"; the excess over the upper bounds) and a new row,
   "Events in units above envelope" (all events in those units). Their

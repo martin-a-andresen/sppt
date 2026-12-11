@@ -87,6 +87,9 @@ sppt_gini <- function(x, generalized = TRUE, unbiased = TRUE,
 
 # Gini of non-negative counts; NA when undefined.
 gini_value <- function(x, generalized = TRUE, unbiased = FALSE) {
+  # doubles: n * N and the rank-weighted sum overflow integers for large
+  # counts
+  x <- as.numeric(x)
   n <- length(x)
   N <- sum(x)
   if (n < 1L || N <= 0) return(NA_real_)
