@@ -71,7 +71,10 @@ bootstrap replicates for each period, for the envelopes
 Not used otherwise. \code{"auto"} chooses it from \code{alpha}
 as in \code{\link[=sppt]{sppt()}}: 4999 at \code{alpha = 0.05}, 9999 at \code{alpha = 0.01}. With
 bootstrap p-values memory grows with the number of periods times units
-times \code{B}.}
+times \code{B}. The events are resampled with replacement; when a period's
+events times \code{B} exceed \eqn{10^7}, the unit counts are drawn directly
+from the equivalent multinomial distribution, which saves memory but
+gives different draws for a given \code{seed}.}
 
 \item{seed}{Integer or \code{NULL}. Random seed for reproducibility (bootstrap
 draws, the arrangement and cluster tests).}

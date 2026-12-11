@@ -103,6 +103,12 @@
   over 14,000 units, because integer totals were multiplied past R's
   integer range. These products are now computed as doubles; results that
   ran before are unchanged.
+* `sppt_longitudinal()` with `calculate_ci = TRUE` or
+  `method = "bootstrap"`: when a period's events times `B` exceed 10
+  million, the bootstrap draws unit counts directly from the equivalent
+  multinomial distribution instead of resampling events one by one, so
+  large patterns no longer need gigabytes of memory. Smaller runs, and
+  their seeded results, are unchanged.
 * Rank envelope rows: "Events in excess of envelope" (renamed from "Events
   above rank envelope"; the excess over the upper bounds) and a new row,
   "Events in units above envelope" (all events in those units). Their
