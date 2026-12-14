@@ -62,13 +62,16 @@ perf_coef <- do.call(rbind, coefs)
 perf_range <- range(sims$pu_min)
 
 # Four decimals is more than the 1,000-iteration means support, and keeps
-# the tables small enough to embed as text in the standalone scripts.
+# the tables small enough to embed as text in the standalone scripts. Stored
+# as round(x * s) / s, which the standalone scripts reproduce exactly.
+q <- function(x, s) round(x * s) / s
 for (v in c("power_mean", "power_lo", "power_hi", "fdr_mean", "fdr_lo",
             "fdr_hi"))
-  perf_grid[[v]] <- round(perf_grid[[v]], 4)
-perf_grid$lnl <- round(perf_grid$lnl, 6)
-for (v in c("b0", "b1", "r2")) perf_coef[[v]] <- round(perf_coef[[v]], 6)
-perf_range <- round(perf_range, 6)
+  perf_grid[[v]] <- q(perf_grid[[v]], 1e4)
+perf_grid$lnl <- q(perf_grid$lnl, 1e6)
+perf_grid$window <- q(perf_grid$window, 1e6)
+for (v in c("b0", "b1", "r2")) perf_coef[[v]] <- q(perf_coef[[v]], 1e6)
+perf_range <- q(perf_range, 1e6)
 rownames(perf_grid) <- rownames(perf_coef) <- NULL
 
 usethis::use_data(perf_grid, perf_coef, perf_range, internal = TRUE,
