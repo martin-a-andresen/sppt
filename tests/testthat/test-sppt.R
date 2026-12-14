@@ -519,3 +519,37 @@ test_that("large integer counts do not overflow (p-values, sameness, S_D, Gini)"
   expect_equal(gini_value(x), gini_value(as.numeric(x)))
   expect_false(is.na(gini_value(x)))
 })
+
+test_that("sppt_expected() reproduces the published power line", {
+  e <- sppt_expected(c(1, exp(1)))
+  expect_equal(round(e$power_pred, 3), c(0.298, 0.473))
+  expect_true(all(e$power_lo <= e$power_mean & e$power_mean <= e$power_hi))
+  expect_true(all(e$fdr_lo <= e$fdr_mean & e$fdr_mean <= e$fdr_hi))
+  expect_true(all(e$n_pairs >= 8))
+  out <- sppt_expected(c(0.3, 500))
+  expect_true(all(is.na(out$power_pred)))
+  expect_match(out$note, "outside the simulated range")
+  expect_match(sppt_expected(3, alpha = 0.02)$note, "not simulated")
+  expect_match(sppt_expected(3, correction = "holm")$note, "not simulated")
+  # FDR rises as the share of units that truly differ falls
+  f <- sapply(c(10, 25, 40), function(s) sppt_expected(5, signal = s)$fdr_mean)
+  expect_true(all(diff(f) < 0))
+})
+
+test_that("the printout gives expected performance and cluster sizes", {
+  out <- capture.output(res <- sppt(vancouver_ct, group_col = "id",
+                                    count_col = c("BNEC2019", "BNEC2021"),
+                                    seed = 1, create_maps = FALSE))
+  expect_true(any(grepl("^  Expected", out)))
+  expect_true(any(grepl("^  Cluster sizes", out)))
+  s <- attr(res, "sppt_summary")
+  expect_equal(s$expected$power_pred,
+               sppt_expected(s$lambda_min)$power_pred)
+  expect_length(s$clusters$needed, 6)
+  sout <- capture.output(summary(res))
+  expect_true(any(grepl("^  Expected", sout)))
+  expect_true(any(grepl("^  Cluster sizes", sout)))
+  r2 <- sppt(vancouver_ct, group_col = "id", count_col = "BNEC2021",
+             seed = 1, verbose = FALSE, create_maps = FALSE)
+  expect_match(attr(r2, "sppt_summary")$expected$note, "not simulated")
+})

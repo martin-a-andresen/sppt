@@ -274,7 +274,38 @@ cluster_summary <- function(cl, dir_obs, corrected = FALSE) {
        n_up = sum(!is.na(sig) & dir_obs == 1L, na.rm = TRUE),
        n_down = sum(!is.na(sig) & dir_obs == -1L, na.rm = TRUE),
        largest = if (nrow(cl$clusters)) cl$clusters$size[1L] else 0L,
-       ceiling = cl$ceiling$min_size[1L], corrected = corrected)
+       ceiling = cl$ceiling$min_size[1L], corrected = corrected,
+       needed = cl$ceiling$min_size,
+       observed = cl$clusters$size[seq_len(min(nrow(cl$clusters),
+                                                nrow(cl$ceiling)))],
+       level = cl$settings$level)
+}
+
+# Console table of the cluster ceilings: for k = 1, 2, ..., the size that the
+# k-th largest cluster must reach (chance reaches it in no more than a share
+# `level` of draws), against the clusters on the map.
+cluster_table_lines <- function(cs) {
+  if (is.null(cs) || is.null(cs$needed)) return("")
+  k <- seq_along(cs$needed)
+  obs <- c(cs$observed, rep(NA_integer_, length(k) - length(cs$observed)))
+  cell <- function(x) formatC(ifelse(is.na(x), "-", as.character(x)),
+                              width = 4)
+  mark <- ifelse(!is.na(obs) & obs >= cs$needed, "*", " ")
+  lvl <- sprintf("p < %s", format(cs$level))
+  pad <- strrep(" ", 19L)
+  paste0(
+    sprintf("  %-14s : %-18s%s\n", "Cluster sizes", "k-th largest",
+            paste(cell(k), collapse = "")),
+    sprintf("%s%-18s%s\n", pad, sprintf("needed (%s)", lvl),
+            paste(cell(cs$needed), collapse = "")),
+    sprintf("%s%-18s%s\n", pad, "observed",
+            paste0(cell(obs), collapse = "")),
+    if (any(mark == "*"))
+      sprintf("%s%-18s%s\n", pad, "", paste(formatC(mark, width = 4),
+                                               collapse = "")) else "",
+    field_lines("", paste(
+      "k clusters are beyond chance when the k largest all reach their",
+      "size (*); the rows are not adjusted for each other")))
 }
 
 # Cluster and arrangement tests need neighbours: polygons (queen

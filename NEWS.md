@@ -41,6 +41,21 @@
 
 ## New features
 
+* The `sppt()` printout and `summary()` report the unit-level power and
+  false discovery rate expected at the result's `lambda_min`, with their
+  5th to 95th percentile ranges, if 25% of units truly differ. They come
+  from simulations on 21 pairs of Vancouver property crime types over 55
+  spatial layers (Andresen, under review) and are shown only for the
+  simulated settings (`alpha` of 0.01, 0.05, 0.10 or 0.25; no correction,
+  `"BH"` or `"BY"`; permutation or bootstrap p-values) and for
+  `lambda_min` from 0.68 to 105. They are stored as element `expected` of
+  the summary.
+* New `sppt_expected()` returns the same values for any `lambda_min` and
+  for 10%, 25% or 40% of units differing.
+* Below the cluster test, the printout and `summary()` give a table of the
+  size the k-th largest cluster needs to be beyond chance, for k = 1 to 6,
+  beside the observed cluster sizes.
+
 * `sppt(compare = "counts")` tests each unit for a change in its count
   rather than its share: given the unit's events in the two patterns, the
   test count is binomial with probability 1/2 under equal expected counts,
