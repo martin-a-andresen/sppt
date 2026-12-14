@@ -162,6 +162,22 @@
 #' resolutions, read the clusters beyond chance rather than single flagged
 #' units, or aggregate to coarser units.
 #'
+#' **Expected performance.** The printout also gives the unit-level power
+#' and false discovery rate expected at this `lambda_min`, with their range,
+#' if 25% of units truly differ. These come from simulations on pairs of
+#' Vancouver crime types (Andresen, under review): power is the fitted line
+#' on \eqn{\ln \lambda_{min}}, and the mean FDR and the 5th to 95th
+#' percentile ranges are taken over simulated pairs with a similar
+#' `lambda_min`. They are shown only for the simulated settings (see
+#' [sppt_expected()], which also gives them for 10% or 40% of units
+#' differing) and for `lambda_min` from 0.68 to 105.
+#'
+#' **Cluster sizes.** Below the cluster test, a table gives the size the
+#' k-th largest cluster needs to be beyond chance (the 95th percentile of
+#' the k-th largest chance cluster, for k = 1 to 6) beside the observed
+#' sizes. k clusters are beyond chance when the k largest all reach their
+#' size; the rows are not adjusted for each other.
+#'
 #' **Relation to published descriptions.** The original test (Andresen 2009)
 #' compared confidence intervals only; p-values, the sameness, arrangement
 #' and cluster tests and \eqn{S_D} are later additions. The bootstrap p-value
@@ -295,7 +311,9 @@
 #' }
 #' The attribute `"sppt_summary"` holds the robust S index, \eqn{S_D} with
 #' `similarity = TRUE` (element `similarity`), the sameness, arrangement
-#' and cluster tests and the settings; `summary()` prints it. The full
+#' and cluster tests (element `clusters`, with the needed and observed
+#' cluster sizes), the expected power and FDR (element `expected`, from
+#' [sppt_expected()]) and the settings; `summary()` prints it. The full
 #' cluster test is in attribute `"sppt_clusters"`. The attribute
 #' `"sppt_maps"` holds the maps as a named list of `ggplot` objects
 #' (`difference`, `pvalue`, and `ci` with CI); use [sppt_map()] or `plot()`
@@ -315,11 +333,15 @@
 #' test. *Annals of the American Association of Geographers*, in press.
 #' \doi{10.1080/24694452.2026.2733304}
 #'
+#' Andresen, M.A. (under review). Properties of the spatial point pattern
+#' test: Unit-level performance, error geography, and cluster-level
+#' inference across scales. *Journal of Criminal Justice*.
+#'
 #' Lancaster, H.O. (1961). Significance tests in discrete distributions.
 #' *Journal of the American Statistical Association*, 56(294), 223-234.
 #'
 #' @seealso [sppt_longitudinal()], [sppt_sameness()], [sppt_similarity()],
-#'   [sppt_clusters()],
+#'   [sppt_clusters()], [sppt_expected()],
 #'   [sppt_map()], [vancouver_ct]
 #' @examples
 #' res <- sppt(vancouver_ct, group_col = "id",
@@ -643,6 +665,19 @@ sppt <- function(data,
     say(field_lines("CI level", sprintf("%.1f%% (marginal overlap)",
                                         conf_level * 100)))
   say(field_lines("Power", decision_tier))
+  # Expected unit-level power and FDR at this lambda_min, from simulation
+  expected <- NULL
+  if (calculate_pvalues) {
+    expected <- if (random_mode || fix_base || compare == "counts") {
+      data.frame(lambda_min = lambda_min, signal = 25,
+                 note = "not simulated for these settings",
+                 stringsAsFactors = FALSE)
+    } else {
+      sppt_expected(lambda_min, alpha = alpha, correction = correction,
+                    method = method, pvalue_type = p_type, signal = 25)
+    }
+    say(expected_lines(expected))
+  }
   say(rule_line("-"))
 
   # -- 5. Observed proportions and difference ---------------------------------
@@ -976,8 +1011,10 @@ sppt <- function(data,
     say(field_lines("Arrangement", sprintf(
       "Moran's I = %+.3f on signed evidence, p %s (%d permutations)",
       arrange_res$moran_I, fmt_p(arrange_res$moran_p), arrange_res$nsim)))
-  if (!is.null(cl_sum))
+  if (!is.null(cl_sum)) {
     say(cluster_lines(cl_sum, base_name, test_name))
+    say(cluster_table_lines(cl_sum))
+  }
   if (!is.null(cl_note))
     say(field_lines("Clusters", cl_note))
 
@@ -1026,7 +1063,8 @@ sppt <- function(data,
     ci_one_empty     = ci_one_empty,
     use_percentages  = use_percentages,
     fix_base         = fix_base,
-    decision_tier    = decision_tier
+    decision_tier    = decision_tier,
+    expected         = expected
   )
   if (!is.null(cl_res)) attr(result, "sppt_clusters") <- cl_res
   class(result) <- c("sppt_result", class(result))
@@ -1356,13 +1394,16 @@ summary.sppt_result <- function(object, ...) {
     cat(field_lines("Arrangement", sprintf(
       "Moran's I = %+.3f on signed evidence, p %s",
       s$arrangement$moran_I, fmt_p(s$arrangement$moran_p))))
-  if (!is.null(s$clusters))
+  if (!is.null(s$clusters)) {
     cat(cluster_lines(s$clusters, s$base_name, s$test_name))
+    cat(cluster_table_lines(s$clusters))
+  }
   if (!is.null(s$sameness) && !is.na(s$sameness$p_value) &&
       !is.null(s$arrangement))
     cat(field_lines("Verdict", verdict_label(
       !isTRUE(s$sameness$same), isTRUE(s$arrangement$clustered))))
   cat(field_lines("Power", s$decision_tier))
+  if (!is.null(s$expected)) cat(expected_lines(s$expected))
   cat(rule_line("="), "\n", sep = "")
   invisible(s)
 }

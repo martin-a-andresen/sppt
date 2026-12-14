@@ -202,7 +202,9 @@ not (CI only).}
 }
 The attribute \code{"sppt_summary"} holds the robust S index, \eqn{S_D} with
 \code{similarity = TRUE} (element \code{similarity}), the sameness, arrangement
-and cluster tests and the settings; \code{summary()} prints it. The full
+and cluster tests (element \code{clusters}, with the needed and observed
+cluster sizes), the expected power and FDR (element \code{expected}, from
+\code{\link[=sppt_expected]{sppt_expected()}}) and the settings; \code{summary()} prints it. The full
 cluster test is in attribute \code{"sppt_clusters"}. The attribute
 \code{"sppt_maps"} holds the maps as a named list of \code{ggplot} objects
 (\code{difference}, \code{pvalue}, and \code{ci} with CI); use \code{\link[=sppt_map]{sppt_map()}} or \code{plot()}
@@ -371,6 +373,22 @@ a low-power warning is issued and below 0.5 a stronger one; at those
 resolutions, read the clusters beyond chance rather than single flagged
 units, or aggregate to coarser units.
 
+\strong{Expected performance.} The printout also gives the unit-level power
+and false discovery rate expected at this \code{lambda_min}, with their range,
+if 25\% of units truly differ. These come from simulations on pairs of
+Vancouver crime types (Andresen, under review): power is the fitted line
+on \eqn{\ln \lambda_{min}}, and the mean FDR and the 5th to 95th
+percentile ranges are taken over simulated pairs with a similar
+\code{lambda_min}. They are shown only for the simulated settings (see
+\code{\link[=sppt_expected]{sppt_expected()}}, which also gives them for 10\% or 40\% of units
+differing) and for \code{lambda_min} from 0.68 to 105.
+
+\strong{Cluster sizes.} Below the cluster test, a table gives the size the
+k-th largest cluster needs to be beyond chance (the 95th percentile of
+the k-th largest chance cluster, for k = 1 to 6) beside the observed
+sizes. k clusters are beyond chance when the k largest all reach their
+size; the rows are not adjusted for each other.
+
 \strong{Relation to published descriptions.} The original test (Andresen 2009)
 compared confidence intervals only; p-values, the sameness, arrangement
 and cluster tests and \eqn{S_D} are later additions. The bootstrap p-value
@@ -410,11 +428,15 @@ distributions and patterns: An extension of the spatial point pattern
 test. \emph{Annals of the American Association of Geographers}, in press.
 \doi{10.1080/24694452.2026.2733304}
 
+Andresen, M.A. (under review). Properties of the spatial point pattern
+test: Unit-level performance, error geography, and cluster-level
+inference across scales. \emph{Journal of Criminal Justice}.
+
 Lancaster, H.O. (1961). Significance tests in discrete distributions.
 \emph{Journal of the American Statistical Association}, 56(294), 223-234.
 }
 \seealso{
 \code{\link[=sppt_longitudinal]{sppt_longitudinal()}}, \code{\link[=sppt_sameness]{sppt_sameness()}}, \code{\link[=sppt_similarity]{sppt_similarity()}},
-\code{\link[=sppt_clusters]{sppt_clusters()}},
+\code{\link[=sppt_clusters]{sppt_clusters()}}, \code{\link[=sppt_expected]{sppt_expected()}},
 \code{\link[=sppt_map]{sppt_map()}}, \link{vancouver_ct}
 }
