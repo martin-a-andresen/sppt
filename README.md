@@ -10,7 +10,7 @@ such as crimes counted by census tract.
   test, a test of the spatial arrangement of the differences and a test of
   whether clusters of flagged units are larger than false positives alone
   would produce; clusters beyond chance are outlined on the p-value map.
-  The bootstrap p-values of version 1.1.0 and earlier remain available
+  The bootstrap p-values of versions 1.x remain available
   with `method = "bootstrap"`. Give a single column to test it against a
   random distribution.
 * `sppt_clusters()` runs the cluster test with other settings.

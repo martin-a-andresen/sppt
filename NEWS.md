@@ -1,4 +1,11 @@
-# sppt 1.2.0
+# sppt 2.0.0
+
+Version 2.0.0 changes the method: unit-level p-values are now exact
+permutation p-values (SPPT-p; Andresen 2027) rather than bootstrap
+p-values. Code written for sppt 1.x gives different p-values, flags and S
+index values when run unchanged. `method = "bootstrap"` reproduces the
+p-values of sppt 1.x. Other defaults have also changed (below), and the
+confidence tiers have been removed.
 
 ## Changes to defaults
 
@@ -41,11 +48,16 @@
 
 ## New features
 
+* `citation("sppt")` and the help pages cite Andresen (2027),
+  *Journal of Criminal Justice*, 108, Article 102802, for the permutation
+  p-values, the sameness test, the degree of similarity, the cluster test
+  and the expected power and FDR.
+
 * The `sppt()` printout and `summary()` report the unit-level power and
   false discovery rate expected at the result's `lambda_min`, with their
   5th to 95th percentile ranges, if 25% of units truly differ. They come
   from simulations on 21 pairs of Vancouver property crime types over 55
-  spatial layers (Andresen, under review) and are shown only for the
+  spatial layers (Andresen 2027) and are shown only for the
   simulated settings (`alpha` of 0.01, 0.05, 0.10 or 0.25; no correction,
   `"BH"` or `"BY"`; permutation or bootstrap p-values) and for
   `lambda_min` from 0.68 to 105. They are stored as element `expected` of

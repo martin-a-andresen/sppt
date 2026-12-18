@@ -85,8 +85,8 @@ flagged. By default these are mid-p values, which bring each unit's false
 positive rate close to `alpha`; `pvalue_type = "exact"` gives exact
 p-values, which keep it below `alpha`.
 
-The bootstrap p-values of version 1.1.0 and earlier remain available with
-`method = "bootstrap"`. They are calibrated only when the two patterns are
+The bootstrap p-values of versions 1.x remain available with
+`method = "bootstrap"`, and reproduce their results. They are calibrated only when the two patterns are
 of similar size, within about 2:1.
 
 ## Sameness and degree of similarity
@@ -278,7 +278,7 @@ res <- sppt(
   data               = vancouver_ct,
   group_col          = "id",
   count_col          = c("BNER2003", "BNER2025"), # base, then test
-  method             = "permutation", # or "bootstrap" (sppt 1.1.0)
+  method             = "permutation", # or "bootstrap" (sppt 1.x)
   compare            = "shares",  # or "counts"
   pvalue_type        = "auto",  # mid-p; exact under a correction
   B                  = "auto",  # bootstrap replicates (bootstrap, CI)

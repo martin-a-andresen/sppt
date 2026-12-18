@@ -39,6 +39,10 @@
 #' distributions and patterns: An extension of the spatial point pattern
 #' test. *Annals of the American Association of Geographers*, in press.
 #'
+#' Andresen, M.A. (2027). Properties of the spatial point pattern test:
+#' Unit-level performance, error geography, and cluster-level inference
+#' across scales. *Journal of Criminal Justice*, 108, Article 102802.
+#'
 #' @keywords internal
 "_PACKAGE"
 

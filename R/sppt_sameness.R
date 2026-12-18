@@ -52,6 +52,11 @@
 #'   (`TRUE` when the two patterns are no more different than two
 #'   realisations of one process) and `n_sig`.
 #'
+#' @references
+#' Andresen, M.A. (2027). Properties of the spatial point pattern test:
+#' Unit-level performance, error geography, and cluster-level inference
+#' across scales. *Journal of Criminal Justice*, 108, Article 102802.
+#'
 #' @seealso [sppt()]
 #' @examples
 #' sppt_sameness(s_index = 0.90, n_sig = 20, n_eligible = 200, alpha = 0.05)

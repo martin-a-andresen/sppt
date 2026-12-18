@@ -141,9 +141,9 @@ cl$ceiling
 
 }
 \references{
-Andresen, M.A. (2025). Properties of the spatial point pattern test:
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
 Unit-level performance, error geography, and cluster-level inference
-across scales. Manuscript under review.
+across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
 }
 \seealso{
 \code{\link[=sppt]{sppt()}}

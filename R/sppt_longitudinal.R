@@ -10,9 +10,9 @@
 #' * **P-value results** (`calculate_pvalues = TRUE`, the default). Each
 #'   period is tested against the base, unit by unit, with the p-values of
 #'   [sppt()]: by
-#'   default permutation p-values (mid-p), computed exactly from each unit's
-#'   permutation distribution, or, with `method = "bootstrap"`, the bounded
-#'   Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
+#'   default permutation p-values (mid-p; Andresen 2027), computed exactly
+#'   from each unit's permutation distribution, or, with `method = "bootstrap"`, the bounded
+#'   Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.x
 #'   and Andresen (2026). Totals often change a lot over a series, and the
 #'   permutation test stays valid when they do, while the bootstrap is
 #'   calibrated only when the two periods are of similar size. With
@@ -52,7 +52,7 @@
 #' @inheritParams sppt
 #' @param method `"permutation"` (default) or `"bootstrap"`: how the
 #'   period p-values are computed (see Description). `"bootstrap"`
-#'   reproduces sppt 1.1.0 and Andresen (2026).
+#'   reproduces sppt 1.x and Andresen (2026).
 #' @param pvalue_type `"auto"` (default, mid-p), `"mid"` or `"exact"`: the
 #'   permutation p-value. Ignored for bootstrap p-values.
 #' @param B `"auto"` (default) or an integer of at least 99: the number of
@@ -200,6 +200,10 @@
 #' distributions and patterns: An extension of the spatial point pattern
 #' test. *Annals of the American Association of Geographers*, in press.
 #' \doi{10.1080/24694452.2026.2733304}
+#'
+#' Andresen, M.A. (2027). Properties of the spatial point pattern test:
+#' Unit-level performance, error geography, and cluster-level inference
+#' across scales. *Journal of Criminal Justice*, 108, Article 102802.
 #'
 #' @seealso [sppt()], [sppt_map()], [vancouver_ct]
 #' @examples
@@ -1448,7 +1452,7 @@ summary.sppt_long_result <- function(object, ...) {
   meth <- if (is.null(meta$method)) "bootstrap" else meta$method
   if (isTRUE(meta$calculate_pvalues))
     cat(field_lines("Method", if (meth == "bootstrap")
-      "bootstrap p-values (sppt 1.1.0)" else
+      "bootstrap p-values (sppt 1.x)" else
         paste0("permutation, ", if (identical(meta$pvalue_type, "exact"))
           "exact p-values" else "mid-p")))
   if (!is.null(meta$B)) {
