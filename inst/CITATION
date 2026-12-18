@@ -21,3 +21,14 @@ bibentry(
   doi     = "10.1080/24694452.2026.2733304",
   header  = "To cite sppt_longitudinal(), please also use:"
 )
+
+bibentry(
+  bibtype = "Article",
+  title   = "Properties of the spatial point pattern test: Unit-level performance, error geography, and cluster-level inference across scales",
+  author  = person("Martin A.", "Andresen"),
+  journal = "Journal of Criminal Justice",
+  year    = "2027",
+  volume  = "108",
+  pages   = "102802",
+  header  = "To cite the permutation p-values, the sameness test, the degree of similarity, the cluster test or the expected power and FDR, please also use:"
+)

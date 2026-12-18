@@ -54,8 +54,8 @@ Details); a single column is tested as \code{c("random", column)}, so that
 positive differences mark units with more events than random.}
 
 \item{method}{\code{"permutation"} (default) or \code{"bootstrap"}: how unit-level
-p-values are computed. \code{"bootstrap"} reproduces sppt 1.1.0 and earlier
-and is calibrated only when the two patterns are of similar size,
+p-values are computed. \code{"bootstrap"} reproduces the p-values of sppt
+1.x and is calibrated only when the two patterns are of similar size,
 within about 2:1. See Details.}
 
 \item{compare}{\code{"shares"} (default) or \code{"counts"}: test each unit for a
@@ -216,8 +216,8 @@ areal units. Each unit is tested for a difference in its share of the two
 patterns. By default the test uses permutation p-values (SPPT-p): under
 the null hypothesis that both patterns come from one spatial process the
 pattern labels of the pooled events are exchangeable, and each unit's
-p-value follows exactly from that permutation distribution. The bootstrap
-p-values of earlier versions (SPPT-b) remain available with
+p-value follows exactly from that permutation distribution (Andresen
+2027). The bootstrap p-values of sppt 1.x (SPPT-b) remain available with
 \code{method = "bootstrap"}, and marginal confidence interval overlap
 (Andresen 2009) as an option.
 
@@ -256,8 +256,9 @@ below it. With \code{pvalue_type = "auto"} (default) mid-p values are used
 without a multiple testing correction and exact p-values with one, which
 needs valid p-values to control its error rate. The unit-level test has
 the same conditional distribution as Fisher's exact test on the unit
-against the rest of the study area; it differs in how the two tails are
-combined. Units with no events in either pattern are excluded and receive
+against the rest of the study area: with exact p-values it is Fisher's
+exact test, with the two tails ordered by distance from the expected
+count rather than by probability. Units with no events in either pattern are excluded and receive
 \code{NA}.
 
 \strong{Bootstrap p-values} (\code{method = "bootstrap"}). Each pattern is resampled
@@ -265,7 +266,7 @@ from its own observed shares (\code{B} multinomial draws), and the observed
 difference in shares is compared with the centred bootstrap differences,
 \eqn{p = (1 + r)/(B + 1)}, where \eqn{r} counts centred differences at
 least as large in absolute value. The smallest attainable p-value is
-\eqn{1/(B + 1)}. This reproduces sppt 1.1.0 and earlier (Andresen 2026).
+\eqn{1/(B + 1)}. This reproduces sppt 1.x (Andresen 2026).
 It is calibrated only when the two patterns are of similar size, within
 about 2:1: a pattern with few events has an observed share of zero in
 many units, its bootstrap share there is always zero, and the reference
@@ -376,7 +377,7 @@ units, or aggregate to coarser units.
 \strong{Expected performance.} The printout also gives the unit-level power
 and false discovery rate expected at this \code{lambda_min}, with their range,
 if 25\% of units truly differ. These come from simulations on pairs of
-Vancouver crime types (Andresen, under review): power is the fitted line
+Vancouver crime types (Andresen 2027): power is the fitted line
 on \eqn{\ln \lambda_{min}}, and the mean FDR and the 5th to 95th
 percentile ranges are taken over simulated pairs with a similar
 \code{lambda_min}. They are shown only for the simulated settings (see
@@ -407,7 +408,7 @@ res_c <- sppt(vancouver_ct, group_col = "id",
               count_col = c("BNER2003", "BNER2025"), compare = "counts",
               seed = 42, verbose = FALSE, create_maps = FALSE)
 
-# The bootstrap version of sppt 1.1.0
+# The bootstrap p-values of sppt 1.x
 res_b <- sppt(vancouver_ct, group_col = "id",
               count_col = c("BNER2003", "BNER2025"),
               method = "bootstrap", B = 199, seed = 42,
@@ -428,9 +429,9 @@ distributions and patterns: An extension of the spatial point pattern
 test. \emph{Annals of the American Association of Geographers}, in press.
 \doi{10.1080/24694452.2026.2733304}
 
-Andresen, M.A. (under review). Properties of the spatial point pattern
-test: Unit-level performance, error geography, and cluster-level
-inference across scales. \emph{Journal of Criminal Justice}.
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
+Unit-level performance, error geography, and cluster-level inference
+across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
 
 Lancaster, H.O. (1961). Significance tests in discrete distributions.
 \emph{Journal of the American Statistical Association}, 56(294), 223-234.

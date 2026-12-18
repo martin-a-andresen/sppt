@@ -1,7 +1,7 @@
 Package: sppt
 Type: Package
 Title: Spatial Point Pattern Test for Areal Data
-Version: 1.2.0
+Version: 2.0.0
 Authors@R:
     person("Martin A.", "Andresen", email = "andresen@sfu.ca",
            role = c("aut", "cre", "cph"),

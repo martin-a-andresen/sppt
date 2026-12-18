@@ -42,7 +42,7 @@ result at 25 per cent signal; \code{sppt_expected()} gives it for any
 \code{lambda_min} and for 10, 25 or 40 per cent signal.
 }
 \details{
-The values come from the simulation of Andresen (under review): 21 pairs
+The values come from the simulation of Andresen (2027): 21 pairs
 of Vancouver property crime types on 55 spatial layers (census tracts and
 dissemination areas in five census vintages, and hexagons of five sizes
 in nine positions), 1,000 iterations each, with the units of largest
@@ -76,7 +76,7 @@ sppt_expected(c(1, 3, 16))
 sppt_expected(3, signal = 10)
 }
 \references{
-Andresen, M.A. (under review). Properties of the spatial point pattern
-test: Unit-level performance, error geography, and cluster-level
-inference across scales. \emph{Journal of Criminal Justice}.
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
+Unit-level performance, error geography, and cluster-level inference
+across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
 }

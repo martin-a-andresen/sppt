@@ -60,7 +60,7 @@ which is used to label the time axis.}
 
 \item{method}{\code{"permutation"} (default) or \code{"bootstrap"}: how the
 period p-values are computed (see Description). \code{"bootstrap"}
-reproduces sppt 1.1.0 and Andresen (2026).}
+reproduces sppt 1.x and Andresen (2026).}
 
 \item{pvalue_type}{\code{"auto"} (default, mid-p), \code{"mid"} or \code{"exact"}: the
 permutation p-value. Ignored for bootstrap p-values.}
@@ -261,9 +261,9 @@ Two sets of results can be produced:
 \item \strong{P-value results} (\code{calculate_pvalues = TRUE}, the default). Each
 period is tested against the base, unit by unit, with the p-values of
 \code{\link[=sppt]{sppt()}}: by
-default permutation p-values (mid-p), computed exactly from each unit's
-permutation distribution, or, with \code{method = "bootstrap"}, the bounded
-Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.1.0
+default permutation p-values (mid-p; Andresen 2027), computed exactly
+from each unit's permutation distribution, or, with \code{method = "bootstrap"}, the bounded
+Monte Carlo bootstrap p-value \eqn{p = (1 + r)/(B + 1)} of sppt 1.x
 and Andresen (2026). Totals often change a lot over a series, and the
 permutation test stays valid when they do, while the bootstrap is
 calibrated only when the two periods are of similar size. With
@@ -317,6 +317,10 @@ Andresen, M.A. (2026). Testing longitudinal change in spatial
 distributions and patterns: An extension of the spatial point pattern
 test. \emph{Annals of the American Association of Geographers}, in press.
 \doi{10.1080/24694452.2026.2733304}
+
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
+Unit-level performance, error geography, and cluster-level inference
+across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
 }
 \seealso{
 \code{\link[=sppt]{sppt()}}, \code{\link[=sppt_map]{sppt_map()}}, \link{vancouver_ct}

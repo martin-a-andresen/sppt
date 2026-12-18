@@ -86,6 +86,11 @@
 #'             verbose = FALSE, create_maps = FALSE)
 #' sppt_similarity(res)
 #'
+#' @references
+#' Andresen, M.A. (2027). Properties of the spatial point pattern test:
+#' Unit-level performance, error geography, and cluster-level inference
+#' across scales. *Journal of Criminal Justice*, 108, Article 102802.
+#'
 #' @seealso [sppt()], [sppt_sameness()]
 #' @export
 sppt_similarity <- function(result, level = 0.95, tol = 5e-4, seed = NULL) {

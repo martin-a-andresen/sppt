@@ -128,7 +128,7 @@ res <- sppt_longitudinal(
   data                = vancouver_ct,
   group_col           = "id",
   count_col           = paste0("BNER", 2003:2025), # first = base period
-  method              = "permutation", # or "bootstrap" (sppt 1.1.0)
+  method              = "permutation", # or "bootstrap" (sppt 1.x)
   pvalue_type         = "auto",     # mid-p
   B                   = "auto",     # 4999 at alpha = 0.05; envelopes and
                                     # bootstrap p-values only

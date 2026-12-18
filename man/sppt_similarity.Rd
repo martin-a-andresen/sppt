@@ -99,6 +99,11 @@ res <- sppt(vancouver_ct, group_col = "id",
 sppt_similarity(res)
 
 }
+\references{
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
+Unit-level performance, error geography, and cluster-level inference
+across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
+}
 \seealso{
 \code{\link[=sppt]{sppt()}}, \code{\link[=sppt_sameness]{sppt_sameness()}}
 }

@@ -8,7 +8,7 @@
 #' `lambda_min` and for 10, 25 or 40 per cent signal.
 #'
 #' @details
-#' The values come from the simulation of Andresen (under review): 21 pairs
+#' The values come from the simulation of Andresen (2027): 21 pairs
 #' of Vancouver property crime types on 55 spatial layers (census tracts and
 #' dissemination areas in five census vintages, and hexagons of five sizes
 #' in nine positions), 1,000 iterations each, with the units of largest
@@ -49,9 +49,9 @@
 #'   `fdr_mean`, `fdr_lo`, `fdr_hi`, `n_pairs` (crime-type pairs behind the
 #'   ranges) and `note` (why values are missing, if they are).
 #' @references
-#' Andresen, M.A. (under review). Properties of the spatial point pattern
-#' test: Unit-level performance, error geography, and cluster-level
-#' inference across scales. *Journal of Criminal Justice*.
+#' Andresen, M.A. (2027). Properties of the spatial point pattern test:
+#' Unit-level performance, error geography, and cluster-level inference
+#' across scales. *Journal of Criminal Justice*, 108, Article 102802.
 #' @examples
 #' sppt_expected(c(1, 3, 16))
 #' sppt_expected(3, signal = 10)
@@ -126,7 +126,7 @@ expected_lines <- function(e) {
   txt <- sprintf(paste(
     "power %.2f (%.2f to %.2f), FDR %.2f (%.2f to %.2f), if %d%% of units",
     "truly differ (simulated Vancouver crime pairs at a similar",
-    "lambda_min; Andresen, under review)%s"),
+    "lambda_min; Andresen, 2027)%s"),
     e$power_pred, e$power_lo, e$power_hi, e$fdr_mean, e$fdr_lo, e$fdr_hi,
     as.integer(e$signal),
     if (isTRUE(e$n_pairs < 8)) sprintf("; only %d pairs simulated here",
