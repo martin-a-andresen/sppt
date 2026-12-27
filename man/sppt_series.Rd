@@ -150,7 +150,11 @@ correction only. The simultaneous band has no usable asymptotic form at
 these totals and is always simulated. The defaults come from size
 checks under the totals of Vancouver, where the chi-square is liberal
 below a few hundred events when the totals decline steeply over the
-series, and the normal holds from small totals. \code{route = "exact"} or
+series, and the normal holds from small totals. Steeply declining totals
+are close to the worst case for the chi-square, so flatter totals should
+be no worse; with unusual totals (a sharp one-period shock, for example),
+\code{asymptotic = FALSE} keeps exact or simulated p-values throughout.
+\code{route = "exact"} or
 \code{"monte_carlo"} forces one route for every unit and statistic. The
 route of each unit's omnibus p-value is recorded.
 
