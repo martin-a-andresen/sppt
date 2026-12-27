@@ -1,22 +1,21 @@
 # Shape of a fitted quadratic in period, g(t) = A t^2 + B t + C over periods
-# 1, ..., T, used by sppt_series() and sppt_longitudinal(). With a
-# significant quadratic term whose turning point (vertex) rounds to a period
-# strictly inside the series:
-#   - with no significant linear trend: a peak (A < 0) or a dip (A > 0);
-#   - with a significant linear trend: a peak or a dip only if turn_ok()
-#     confirms the turn (the fitted curve significantly higher, for a peak,
-#     or lower, for a dip, at the turning period than at both the first and
-#     the last period); otherwise a curved trend.
-# turn_at(), when given, places the turning period from the data rather than
-# at the vertex (an asymmetric peak pulls the vertex toward the middle). A
-# significant quadratic term with the vertex outside the series, or an
-# unconfirmed turn, gives a curved increase or decrease: "flattening" when
-# the fitted slope is smaller in size at the end than at the start and
-# "steepening" otherwise. Without a significant quadratic term, a
-# significant linear trend gives a linear increase or decrease. Returns NA
-# for units with neither.
+# 1, ..., T, used by sppt_series() and sppt_longitudinal().
+#   - peak (A < 0) or dip (A > 0): a significant quadratic term, a turning
+#     point (vertex) that rounds to a period k strictly inside the series,
+#     and, when the linear trend is also significant, the turn shown in the
+#     data: turn_ok() confirms that period k is significantly above (peak)
+#     or below (dip) both the first and the last period. Without this check,
+#     curved trends (a rise that flattens, an inverse-shaped fall) would be
+#     read as peaks and dips, since their fitted quadratic turns inside the
+#     series too.
+#   - increasing or decreasing: a significant linear trend, or a significant
+#     quadratic term whose turn is outside the series. With a significant
+#     quadratic term the direction comes from the fitted curve and the
+#     curve is "flattening" (the fitted slope smaller in size at the end
+#     than at the start) or "steepening"; otherwise "linear".
+# Returns NA for units with none of these.
 trend_shape <- function(A, B, lin_sig, quad_sig, lin_dir, T_,
-                        turn_ok = NULL, turn_at = NULL) {
+                        turn_ok = NULL) {
   k <- length(lin_sig)
   cls   <- rep(NA_character_, k)
   curve <- rep(NA_character_, k)
@@ -26,16 +25,14 @@ trend_shape <- function(A, B, lin_sig, quad_sig, lin_dir, T_,
     ts <- -B[q] / (2 * A[q])
     rt <- round(ts)
     inside <- is.finite(ts) & rt >= 2 & rt <= T_ - 1
-    kk <- as.integer(rt)
-    if (any(inside) && !is.null(turn_at))
-      kk[inside] <- as.integer(turn_at(q[inside], A[q[inside]] < 0))
+    shown <- inside
     chk <- inside & lin_sig[q]
     if (any(chk) && !is.null(turn_ok))
-      inside[chk] <- turn_ok(q[chk], kk[chk], A[q[chk]] < 0)
-    pk <- q[inside]
+      shown[chk] <- turn_ok(q[chk], as.integer(rt[chk]), A[q[chk]] < 0)
+    pk <- q[shown]
     cls[pk]  <- ifelse(A[pk] < 0, "peak", "dip")
-    turn[pk] <- kk[inside]
-    mo <- q[!inside]
+    turn[pk] <- as.integer(rt[shown])
+    mo <- q[!shown]
     if (length(mo)) {
       g1 <- A[mo] + B[mo]
       gT <- A[mo] * T_^2 + B[mo] * T_
@@ -49,18 +46,6 @@ trend_shape <- function(A, B, lin_sig, quad_sig, lin_dir, T_,
   cls[l]   <- ifelse(lin_dir[l] > 0, "increasing", "decreasing")
   curve[l] <- "linear"
   list(class = cls, curve = curve, turning = turn)
-}
-
-# Turning period from the data: among periods 2, ..., T - 1, the period with
-# the largest (peak) or smallest (dip) three-period moving average of y,
-# for each unit (row of Y) in i.
-turn_from_data <- function(Y, i, peak) {
-  T_ <- ncol(Y)
-  vapply(seq_along(i), function(j) {
-    y <- as.numeric(Y[i[j], ])
-    ma <- (y[1:(T_ - 2)] + y[2:(T_ - 1)] + y[3:T_]) / 3   # centred on 2..T-1
-    1L + if (peak[j]) which.max(ma) else which.min(ma)
-  }, integer(1))
 }
 
 # Two-period test (the SPPT-p unit test): is the share (test = "shares") or
