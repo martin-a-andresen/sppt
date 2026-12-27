@@ -48,7 +48,7 @@ confidence tiers have been removed.
 
 ## New features
 
-* New `sppt_series()` (in development): the series SPPT, one exact test per
+* New `sppt_series()`: the series SPPT, one exact test per
   unit over all periods of a series with no base period, conditional on the
   unit's total and the totals by period (a multivariate hypergeometric null
   on shares). The omnibus statistic is partitioned into linear, quadratic
