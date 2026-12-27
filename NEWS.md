@@ -62,6 +62,9 @@ confidence tiers have been removed.
   omnibus p-values and, under a correction, re-simulates units at the
   Monte Carlo floor until the floor is below the procedure's smallest
   threshold. `plot()` draws units' series with the simultaneous band.
+  A unit with a significant band whose largest period carries at least
+  60% of the omnibus statistic is an episode (`episode_share`), before the
+  linear, quadratic and residual parts are read.
 
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation

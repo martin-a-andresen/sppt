@@ -191,3 +191,29 @@ test_that("plot draws named or flagged units with the band", {
   expect_warning(plot(o, max_units = 2), "first 2")
   expect_error(plot(o, units = "no such unit"), "not found")
 })
+
+test_that("rule C calls strong single-period spikes episodes", {
+  M <- rbind(c(20, 20, 20, 20, 90, 20, 20, 20, 20, 20),    # spike in year 5
+             c(20, 90, 20, 20, 20, 20, 20, 20, 20, 20),    # spike in year 2
+             round(seq(5, 60, length.out = 10)))           # rising share
+  M <- rbind(M, 2000 - colSums(M))
+  d <- data.frame(id = 1:4, M)
+  names(d)[-1] <- paste0("x", 2011:2020)
+  o <- as.data.frame(sppt_omnibus(d, "id", names(d)[-1], seed = 1,
+                                  verbose = FALSE))
+  expect_equal(o$x_category[1:2], c("episode", "episode"))
+  expect_equal(o$x_episode_period[1:2], c("x2015", "x2012"))
+  expect_gte(o$x_max_share[1], 0.6)
+  expect_equal(o$x_category[3], "increasing")            # trend unchanged
+  expect_lt(o$x_max_share[3], 0.6)
+  # the share is the max period's Pearson component over the total
+  E <- o$x_n[1] * colSums(d[, -1]) / sum(d[, -1])
+  P <- (unlist(d[1, -1]) - E)^2 / E
+  expect_equal(o$x_max_share[1], unname(P[5] / sum(P)))
+  # without the step, the precedence rule calls them a peak and a trend
+  o0 <- as.data.frame(sppt_omnibus(d, "id", names(d)[-1], seed = 1,
+                                   episode_share = NULL, verbose = FALSE))
+  expect_false(any(o0$x_category[1:2] == "episode"))
+  expect_error(sppt_omnibus(d, "id", names(d)[-1], episode_share = 2,
+                            verbose = FALSE), "episode_share")
+})

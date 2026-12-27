@@ -13,6 +13,7 @@ sppt_omnibus(
   correction = "none",
   route = c("auto", "exact", "monte_carlo"),
   asymptotic = c(contrast = 50, omnibus = 500),
+  episode_share = 0.6,
   max_support = 2e+05,
   R = 9999L,
   R_max = 1e+07,
@@ -47,6 +48,11 @@ distribution for the contrasts and the chi-square for the omnibus and
 the residual: a vector \code{c(contrast = 50, omnibus = 500)} (default).
 \code{NULL} or \code{FALSE} turns the asymptotic p-values off.}
 
+\item{episode_share}{Smallest share of the omnibus statistic carried by
+the period of the largest standardized residual for a unit with a
+significant band to be called an episode. Default 0.6. \code{NULL} turns
+the step off.}
+
 \item{max_support}{Largest null support enumerated exactly under
 \code{route = "auto"}. Default 2e5.}
 
@@ -66,7 +72,8 @@ from \code{count_col}, for example \code{"BNER_"}.}
 The input with, for each unit (columns prefixed): \code{n} (events
 over the series), \code{route} (of the omnibus p-value: \code{"exact"},
 \code{"monte_carlo"} or \code{"chisq"}), \code{Q}, \code{z_linear}, \code{z_quadratic},
-\code{max_resid}, \code{max_period}, exact and mid p-values for the omnibus,
+\code{max_resid}, \code{max_period}, \code{max_share} (the share of the omnibus
+statistic in \code{max_period}), exact and mid p-values for the omnibus,
 linear, quadratic, residual and maximum statistics (\code{p_omnibus},
 \code{p_omnibus_mid}, ...), \code{p_omnibus_adj} (with a correction only), the
 simultaneous band critical value \code{band_crit} (the 1 - \code{alpha} quantile
@@ -157,13 +164,25 @@ floor or the floor is below that threshold (at most \code{R_max} draws).
 The chi-square is not used under a correction, because its relative
 error is largest in the far tail.
 
-\strong{Classification} (provisional). In order: a significant linear contrast
-gives \code{"increasing"} or \code{"decreasing"} (the unit's share rising or
-falling); otherwise a significant quadratic contrast gives \code{"peak"} or
-\code{"dip"}; otherwise a significant residual gives \code{"episode"}, with the
+\strong{Classification} (provisional). First, a unit is an \code{"episode"} when
+the band is significant (\code{p_max} at most \code{alpha}) and the period of the
+largest standardized residual carries at least \code{episode_share} (default
+0.6) of the omnibus statistic (\code{max_share}); \code{episode_period} is that
+period. A single unusual period also loads on the linear and quadratic
+contrasts, so without this step most strong one-period episodes are
+called trends or peaks. Otherwise, in order: a significant linear
+contrast gives \code{"increasing"} or \code{"decreasing"} (the unit's share rising
+or falling); otherwise a significant quadratic contrast gives \code{"peak"}
+or \code{"dip"}; otherwise a significant residual gives \code{"episode"}, with the
 period whose standardized residual, after the linear and quadratic parts
 are removed, is largest in \code{episode_period}; otherwise a significant
-omnibus gives \code{"irregular"}; otherwise \code{"stable"}. Under a correction,
+omnibus gives \code{"irregular"}; otherwise \code{"stable"}. In simulations under
+Vancouver's totals, the episode step found a planted single-year tripling
+at the right period in 69 per cent of units with 200 events and 90 per
+cent with 500, and called 4.7 per cent of planted trends, steps, peaks
+and dips episodes. The classes are read from several uncorrected tests,
+so about 15 per cent of units with a constant share get a class other
+than \code{"stable"} at \code{alpha = 0.05}. Under a correction,
 only units whose adjusted omnibus p-value is at most \code{alpha} are
 classified, and the parts are read at \code{alpha} within them; other units
 are \code{"stable"}. Units with no events over the series are \code{"no events"}
