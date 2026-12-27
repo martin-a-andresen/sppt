@@ -76,8 +76,18 @@
 #' route of each unit's omnibus p-value is recorded.
 #'
 #' **Multiple testing.** No correction is applied by default. `correction`
-#' applies a method of [stats::p.adjust()] to the omnibus p-values of the
-#' tested units, in `p_omnibus_adj`. Under a correction, the Monte Carlo
+#' applies a method of [stats::p.adjust()] to one p-value per tested unit,
+#' the combined p-value `p_combined` (reported with or without a
+#' correction), in `p_combined_adj`. The combined statistic is the smaller of
+#' the omnibus and the linear contrast p-values (read from the chi-square
+#' and normal references), and its p-value is the null probability of a
+#' combined statistic at least as extreme, from the same exact or simulated
+#' null as the other statistics, so it is valid whatever the accuracy of
+#' those references. The omnibus alone has little power against a falling
+#' share when the study area's totals fall steeply, because a falling share
+#' moves a unit's events into the busy early periods; the linear contrast
+#' does not have this weakness, and the combined p-value keeps the power of
+#' both at the cost of one test per unit. Under a correction, the Monte Carlo
 #' floor \eqn{1/(R + 1)} can stop units from passing the smallest threshold
 #' of the procedure (\eqn{\alpha/m} for `"BH"`, \eqn{\alpha/(m H_m)} for
 #' `"BY"`, with \eqn{m} tests). Units at the floor are therefore simulated
@@ -119,7 +129,7 @@
 #'   \item{`"no events"`}{Zero events in every period; not tested.}
 #' }
 #' Each part is read at `alpha`, uncorrected. Under a correction, only units
-#' whose adjusted omnibus p-value is at most `alpha` are classified; other
+#' whose adjusted combined p-value is at most `alpha` are classified; other
 #' units are `"stable"`. The classes describe the series; a quadratic fits
 #' some shapes poorly, so check them against [plot.sppt_series()]. Known
 #' misreadings: peaks and dips are missed when the first or last period
@@ -143,7 +153,7 @@
 #' @param pvalue_type `"auto"` (default), `"mid"` or `"exact"`: the p-values
 #'   used for the classification and the correction. `"auto"` uses mid-p
 #'   values without a correction and exact p-values with one.
-#' @param correction Multiple testing correction of the omnibus p-values: a
+#' @param correction Multiple testing correction of the combined p-values: a
 #'   method of [stats::p.adjust()] (`"BY"`, `"BH"`, `"bonferroni"`,
 #'   `"holm"`, `"hochberg"`, `"hommel"`) or `"none"` (default).
 #' @param route `"auto"` (default), `"exact"` or `"monte_carlo"`. See
@@ -178,7 +188,8 @@
 #'   `max_resid`, `max_period`, `max_share` (the share of the omnibus
 #'   statistic in `max_period`), exact and mid p-values for the omnibus,
 #'   linear, quadratic, residual and maximum statistics (`p_omnibus`,
-#'   `p_omnibus_mid`, ...), `p_omnibus_adj` (with a correction only), the
+#'   `p_omnibus_mid`, ...), the combined p-value (`p_combined`,
+#'   `p_combined_mid`) and `p_combined_adj` (with a correction only), the
 #'   simultaneous band critical value `band_crit` (the 1 - `alpha` quantile
 #'   of \eqn{M} under the null), `category`, `curve`, `turning_period`,
 #'   `episode_period`, and the Jenks class of the first period's count
@@ -380,7 +391,7 @@ omnibus_stats <- function(X, n, Nt, B) {
     z <- rep(0, nrow(X))
     return(list(Q = z, Z1 = z, Z2 = if (T_ >= 3) z else NA * z,
                 Res = if (T_ >= 4) z else NA * z, M = z,
-                Mper = rep(1L, nrow(X)), Msh = z,
+                Mper = rep(1L, nrow(X)), Msh = z, Sc = z,
                 Sr = matrix(0, nrow(X), T_)))
   }
   Q  <- as.vector((D^2) %*% (1 / q)) / s2
@@ -395,7 +406,28 @@ omnibus_stats <- function(X, n, Nt, B) {
   P   <- sweep(D^2, 2L, q, "/")                # Pearson components
   Msh <- P[cbind(seq_len(nrow(P)), Mper)] / pmax(rowSums(P), 1e-300)
   list(Q = Q, Z1 = Z1, Z2 = Z2, Res = Res, M = M, Mper = Mper,
-       Msh = Msh, Sr = Sr)
+       Msh = Msh, Sc = omnibus_combined(Q, Z1, T_), Sr = Sr)
+}
+
+# Combined statistic for the corrected test: the larger of -log p of the
+# omnibus (chi-square reference, T - 1 df) and of the linear contrast
+# (normal reference, two-sided). The references only order the outcomes;
+# the p-value of the combined statistic is taken from the exact or
+# simulated null, so it is valid whatever their accuracy.
+omnibus_combined <- function(Q, Z1, T_) {
+  lq <- stats::pchisq(Q, T_ - 1, lower.tail = FALSE, log.p = TRUE)
+  ll <- log(2) + stats::pnorm(-abs(Z1), log.p = TRUE)
+  pmax(-lq, -ll)
+}
+
+# The combined statistic alone, for the refinement draws.
+omnibus_Sc <- function(X, n, Nt, B) {
+  N <- sum(Nt); q <- Nt / N
+  s2 <- n * (N - n) / (N - 1)
+  D <- sweep(X, 2L, n * q)
+  Q  <- as.vector((D^2) %*% (1 / q)) / s2
+  Z1 <- as.vector(D %*% B[, 1L]) / sqrt(s2)
+  omnibus_combined(Q, Z1, length(Nt))
 }
 
 # The omnibus statistic alone, for the refinement draws.
@@ -492,14 +524,15 @@ omnibus_threshold <- function(correction, m, alpha) {
 # p_target (at most R_max draws). Returns the updated exact and mid p-values
 # and the draws used.
 omnibus_refine <- function(n, Nt, Qobs, pe, pm, Rused, at_floor, p_target,
-                           R_max, chunk = 50000L, verbose = TRUE) {
-  R_target <- min(ceiling(1 / p_target) - 1, R_max)   # 1/(R + 1) <= p_target
+                           R_max, stat_fun = function(X, nn) omnibus_Q(X, nn, Nt),
+                           chunk = 50000L, verbose = TRUE) {
+  R_target <- min(ceiling(1 / p_target), R_max)   # 1/(R + 1) < p_target
   tot <- sort(unique(n[at_floor]))
   if (!length(tot) || max(Rused[at_floor]) >= R_target)
     return(list(pe = pe, pm = pm, Rused = Rused, refined = 0L,
                 R_target = R_target))
   if (verbose)
-    message(sprintf(paste0("Refining Monte Carlo omnibus p-values at the ",
+    message(sprintf(paste0("Refining Monte Carlo p-values at the ",
                            "floor for %d unit total(s), up to %s draws."),
                     length(tot), format(R_target, big.mark = ",",
                                         scientific = FALSE)))
@@ -513,7 +546,7 @@ omnibus_refine <- function(n, Nt, Qobs, pe, pm, Rused, at_floor, p_target,
       todo  <- Rnext - Rcur
       while (todo > 0) {
         k  <- min(chunk, todo)
-        Qd <- omnibus_Q(omnibus_draws(nn, Nt, k), nn, Nt)
+        Qd <- stat_fun(omnibus_draws(nn, Nt, k), nn)
         Qd <- sort(Qd)
         o  <- Qobs[idx[left]]
         tol <- 1e-9 * pmax(1, abs(o))
@@ -551,6 +584,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                     z_quadratic = na, max_resid = na,
                     max_period = NA_integer_, max_share = na,
                     p_omnibus = na, p_omnibus_mid = na,
+                    p_combined = na, p_combined_mid = na,
                     p_linear = na, p_linear_mid = na,
                     p_quadratic = na, p_quadratic_mid = na,
                     p_residual = na, p_residual_mid = na,
@@ -558,6 +592,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                     category = "no events",
                     stringsAsFactors = FALSE)
   Sr_all <- matrix(NA_real_, U, T_)
+  Sc_obs <- rep(NA_real_, U)
   Rused  <- rep(NA_real_, U)
   contrast_asym <- rep(FALSE, U)
   for (nn in sort(unique(n[n > 0]))) {
@@ -592,6 +627,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
     pq <- pz(st$Z2, ob$Z2)
     pR <- pc(st$Res, ob$Res, T_ - 3)
     pM <- pt(st$M, ob$M)
+    pC <- pt(st$Sc, ob$Sc)
     tab$route[idx]       <- if (!mc) "exact" else if (use_chisq) "chisq"
                             else "monte_carlo"
     tab$Q[idx]           <- ob$Q
@@ -605,6 +641,8 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
     tab$p_quadratic[idx] <- pq$exact; tab$p_quadratic_mid[idx] <- pq$mid
     tab$p_residual[idx]  <- pR$exact; tab$p_residual_mid[idx]  <- pR$mid
     tab$p_max[idx]       <- pM$exact; tab$p_max_mid[idx]       <- pM$mid
+    tab$p_combined[idx]  <- pC$exact; tab$p_combined_mid[idx]  <- pC$mid
+    Sc_obs[idx] <- ob$Sc
     tab$band_crit[idx]   <- omnibus_quantile(st$M, nl$w, alpha)
     Sr_all[idx, ] <- ob$Sr
     if (mc) Rused[idx] <- nl$R
@@ -613,20 +651,23 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
   tested <- n > 0
   m <- sum(tested)
 
-  # Multiple testing: refine p-values at the Monte Carlo floor, then adjust.
+  # Multiple testing on the combined p-value: refine p-values at the Monte
+  # Carlo floor, then adjust.
   refine <- list(refined = 0L, R_target = NA_real_)
   if (correction != "none" && m > 0) {
     p_target <- omnibus_threshold(correction, m, alpha)
-    pe <- tab$p_omnibus; pm <- tab$p_omnibus_mid
-    at_floor <- tested & tab$route == "monte_carlo" &
-      abs(pe - 1 / (Rused + 1)) < 1e-12
-    if (any(at_floor, na.rm = TRUE)) {
-      at_floor[is.na(at_floor)] <- FALSE
-      refine <- omnibus_refine(n, Nt, tab$Q, pe, pm, Rused, at_floor,
-                               p_target, R_max, verbose = verbose)
-      tab$p_omnibus <- refine$pe; tab$p_omnibus_mid <- refine$pm
+    pe <- tab$p_combined; pm <- tab$p_combined_mid
+    at_floor <- tested & !is.na(Rused) & abs(pe - 1 / (Rused + 1)) < 1e-12
+    at_floor[is.na(at_floor)] <- FALSE
+    if (any(at_floor)) {
+      refine <- omnibus_refine(n, Nt, Sc_obs, pe, pm, Rused, at_floor,
+                               p_target, R_max,
+                               stat_fun = function(X, nn)
+                                 omnibus_Sc(X, nn, Nt, B),
+                               verbose = verbose)
+      tab$p_combined <- refine$pe; tab$p_combined_mid <- refine$pm
       Rused <- refine$Rused
-      still <- at_floor & abs(tab$p_omnibus - 1 / (Rused + 1)) < 1e-12 &
+      still <- at_floor & abs(tab$p_combined - 1 / (Rused + 1)) < 1e-12 &
         1 / (Rused + 1) > p_target
       if (any(still))
         warning(sprintf(paste0("The Monte Carlo floor (%.2g) is above the ",
@@ -635,23 +676,21 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                         max(1 / (Rused[still] + 1)), correction, p_target,
                         sum(still)), call. = FALSE)
     }
-    p_om <- if (p_type == "mid") tab$p_omnibus_mid else tab$p_omnibus
+    p_cb <- if (p_type == "mid") tab$p_combined_mid else tab$p_combined
     adj <- rep(NA_real_, U)
-    adj[tested] <- stats::p.adjust(p_om[tested], method = correction)
-    tab$p_omnibus_adj <- adj
-    tab <- tab[, c("n", "route", "Q", "z_linear", "z_quadratic", "max_resid",
-                   "max_period", "max_share", "p_omnibus", "p_omnibus_mid",
-                   "p_omnibus_adj", "p_linear", "p_linear_mid",
-                   "p_quadratic", "p_quadratic_mid", "p_residual",
-                   "p_residual_mid", "p_max", "p_max_mid", "band_crit",
-                   "category")]
+    adj[tested] <- stats::p.adjust(p_cb[tested], method = correction)
+    tab$p_combined_adj <- adj
+    nm <- names(tab)
+    tab <- tab[, c(nm[seq_len(match("p_combined_mid", nm))], "p_combined_adj",
+                   setdiff(nm[-seq_len(match("p_combined_mid", nm))],
+                           "p_combined_adj"))]
   }
 
   sfx <- if (p_type == "mid") "_mid" else ""
   sig <- function(nm) { p <- tab[[paste0(nm, sfx)]]; !is.na(p) & p <= alpha }
   changed <- if (correction == "none") tested & sig("p_omnibus")
-             else tested & !is.na(tab$p_omnibus_adj) &
-               tab$p_omnibus_adj <= alpha
+             else tested & !is.na(tab$p_combined_adj) &
+               tab$p_combined_adj <= alpha
   cat_ <- ifelse(tested, "stable", "no events")
   # Trend shape from the fitted quadratic in period, g(t) = Z1 phi1(t) +
   # Z2 phi2(t), on the scale of the unit's share relative to its expected
@@ -759,12 +798,13 @@ print.sppt_series <- function(x, ...) {
                                       info$alpha,
                                       if (info$correction == "none") "no correction"
                                       else paste(info$correction,
-                                                 "correction of the omnibus p-values"))))
+                                                 "correction of the combined p-values"))))
   tested <- sum(n > 0)
-  cat(field_lines("Changed", sprintf("%s units (%.1f%% of tested units) with %somnibus p <= alpha",
+  cat(field_lines("Changed", sprintf("%s units (%.1f%% of tested units) with %s p <= alpha",
                                      fmt(info$changed),
                                      if (tested) 100 * info$changed / tested else 0,
-                                     if (info$correction == "none") "" else "adjusted ")))
+                                     if (info$correction == "none") "omnibus"
+                                     else "adjusted combined")))
   wl(strrep("-", W))
   lev <- c("stable", "increasing", "decreasing", "peak", "dip", "episode",
            "volatile", "no events")
@@ -798,7 +838,7 @@ print.sppt_series <- function(x, ...) {
   note <- if (info$correction == "none")
     "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant quadratic contrast gives a peak or dip when the fitted curve turns inside the series (and, with a significant linear contrast, the turning period differs significantly from both the first and last periods), or a curved increase or decrease when it does not; a significant linear contrast alone gives a linear increase or decrease. Units with none of these but a significant omnibus are stable but volatile: more movement than chance, with no direction. Check the classes against plot(). Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."
   else
-    "The omnibus p-value tests whether a unit's share changed. Only units whose adjusted omnibus p-value is at most alpha are classified; within them, the parts are read at alpha as without a correction, and units with no trend, curve or episode are stable but volatile."
+    "Under the correction a unit changed when its adjusted combined p-value (the smaller of the omnibus and linear trend p-values, judged against the null) is at most alpha. Only those units are classified; within them, the parts are read at alpha as without a correction, and units with no trend, curve or episode are stable but volatile."
   cat(field_lines("Note", paste(note, "A shared proportional change in every unit is not a change in shares and is not detected.")))
   wl(strrep("=", W))
   invisible(x)
@@ -863,7 +903,7 @@ plot.sppt_series <- function(x, units = NULL, max_units = 12L, ncol = NULL,
   lab_t <- gsub("^[^0-9]*", "", per)
   if (any(lab_t == "") || anyDuplicated(lab_t)) lab_t <- per
   N <- sum(info$totals); q <- info$q
-  p_col <- if (info$correction != "none") paste0(p, "p_omnibus_adj")
+  p_col <- if (info$correction != "none") paste0(p, "p_combined_adj")
            else if (info$p_type == "mid") paste0(p, "p_omnibus_mid")
            else paste0(p, "p_omnibus")
   rows <- lapply(sel, function(i) {

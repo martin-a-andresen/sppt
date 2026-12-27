@@ -38,7 +38,7 @@ order.}
 used for the classification and the correction. \code{"auto"} uses mid-p
 values without a correction and exact p-values with one.}
 
-\item{correction}{Multiple testing correction of the omnibus p-values: a
+\item{correction}{Multiple testing correction of the combined p-values: a
 method of \code{\link[stats:p.adjust]{stats::p.adjust()}} (\code{"BY"}, \code{"BH"}, \code{"bonferroni"},
 \code{"holm"}, \code{"hochberg"}, \code{"hommel"}) or \code{"none"} (default).}
 
@@ -86,7 +86,8 @@ over the series), \code{route} (of the omnibus p-value: \code{"exact"},
 \code{max_resid}, \code{max_period}, \code{max_share} (the share of the omnibus
 statistic in \code{max_period}), exact and mid p-values for the omnibus,
 linear, quadratic, residual and maximum statistics (\code{p_omnibus},
-\code{p_omnibus_mid}, ...), \code{p_omnibus_adj} (with a correction only), the
+\code{p_omnibus_mid}, ...), the combined p-value (\code{p_combined},
+\code{p_combined_mid}) and \code{p_combined_adj} (with a correction only), the
 simultaneous band critical value \code{band_crit} (the 1 - \code{alpha} quantile
 of \eqn{M} under the null), \code{category}, \code{curve}, \code{turning_period},
 \code{episode_period}, and the Jenks class of the first period's count
@@ -173,8 +174,18 @@ be no worse; with unusual totals (a sharp one-period shock, for example),
 route of each unit's omnibus p-value is recorded.
 
 \strong{Multiple testing.} No correction is applied by default. \code{correction}
-applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}} to the omnibus p-values of the
-tested units, in \code{p_omnibus_adj}. Under a correction, the Monte Carlo
+applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}} to one p-value per tested unit,
+the combined p-value \code{p_combined} (reported with or without a
+correction), in \code{p_combined_adj}. The combined statistic is the smaller of
+the omnibus and the linear contrast p-values (read from the chi-square
+and normal references), and its p-value is the null probability of a
+combined statistic at least as extreme, from the same exact or simulated
+null as the other statistics, so it is valid whatever the accuracy of
+those references. The omnibus alone has little power against a falling
+share when the study area's totals fall steeply, because a falling share
+moves a unit's events into the busy early periods; the linear contrast
+does not have this weakness, and the combined p-value keeps the power of
+both at the cost of one test per unit. Under a correction, the Monte Carlo
 floor \eqn{1/(R + 1)} can stop units from passing the smallest threshold
 of the procedure (\eqn{\alpha/m} for \code{"BH"}, \eqn{\alpha/(m H_m)} for
 \code{"BY"}, with \eqn{m} tests). Units at the floor are therefore simulated
@@ -216,7 +227,7 @@ this.}
 \item{\code{"no events"}}{Zero events in every period; not tested.}
 }
 Each part is read at \code{alpha}, uncorrected. Under a correction, only units
-whose adjusted omnibus p-value is at most \code{alpha} are classified; other
+whose adjusted combined p-value is at most \code{alpha} are classified; other
 units are \code{"stable"}. The classes describe the series; a quadratic fits
 some shapes poorly, so check them against \code{\link[=plot.sppt_series]{plot.sppt_series()}}. Known
 misreadings: peaks and dips are missed when the first or last period

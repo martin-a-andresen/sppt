@@ -19,7 +19,7 @@ test_that("exact p-values are valid: P(p <= t) <= t", {
   for (n in c(2, 5, 9)) {
     sp <- omnibus_support(n, Nt)
     st <- omnibus_stats(sp$X, n, Nt, B)
-    for (v in list(st$Q, abs(st$Z1), abs(st$Z2), st$Res, st$M)) {
+    for (v in list(st$Q, abs(st$Z1), abs(st$Z2), st$Res, st$M, st$Sc)) {
       p <- omnibus_tail(v, sp$w, v)$exact
       for (t in unique(p)) expect_lte(sum(sp$w[p <= t]), t + 1e-12)
     }
@@ -70,7 +70,8 @@ test_that("Monte Carlo agrees with exact enumeration", {
                      R = 99999, seed = 1, verbose = FALSE)
   expect_true(all(ex$y_route[1:3] == "exact"))
   expect_true(all(mc$y_route == "monte_carlo"))
-  for (s in c("p_omnibus", "p_linear", "p_quadratic", "p_residual", "p_max"))
+  for (s in c("p_omnibus", "p_linear", "p_quadratic", "p_residual", "p_max",
+              "p_combined"))
     expect_equal(mc[[paste0("y_", s)]][1:3], ex[[paste0("y_", s)]][1:3],
                  tolerance = 0.01)
 })
@@ -160,12 +161,12 @@ test_that("a correction refines the floor, adjusts and gates the classes", {
                                      correction = "BY", verbose = FALSE))
   t1 <- as.data.frame(o)
   thr <- 0.05 / (U * sum(1 / seq_len(U)))
-  expect_true("Y_p_omnibus_adj" %in% names(t1))
-  expect_lte(t1$Y_p_omnibus[1], thr)                  # below the BY threshold
-  expect_equal(t1$Y_p_omnibus_adj,
-               p.adjust(t1$Y_p_omnibus, "BY"))          # exact p under "auto"
+  expect_true("Y_p_combined_adj" %in% names(t1))
+  expect_lte(t1$Y_p_combined[1], thr)                 # below the BY threshold
+  expect_equal(t1$Y_p_combined_adj,
+               p.adjust(t1$Y_p_combined, "BY"))         # exact p under "auto"
   expect_true(t1$Y_category[1] %in% c("increasing", "volatile"))
-  ch <- t1$Y_p_omnibus_adj <= 0.05
+  ch <- t1$Y_p_combined_adj <= 0.05
   expect_true(all(t1$Y_category[!ch] == "stable"))
   expect_true(attr(o, "series")$refined_totals >= 1)
   # capped refinement warns
@@ -283,4 +284,27 @@ test_that("Jenks classes of the first period match sppt_longitudinal()", {
                sum(o$BNER_category == "increasing"))
   expect_error(sppt_series(vancouver_ct, "id", yrs, jenks = 1,
                            verbose = FALSE), "jenks")
+})
+
+test_that("the combined p-value keeps falling shares under a correction", {
+  # Steeply declining totals; one unit loses share over the series
+  Nt_true <- round(2000 * 0.85^(0:11))
+  set.seed(8)
+  U <- 200
+  C <- t(sapply(seq_len(U), function(i) rmultinom(1, 30, Nt_true)))
+  f <- 2^(-(0:11) / 11 * 2)                            # share falls to a quarter
+  C[1, ] <- as.vector(rmultinom(1, 150, Nt_true * f))
+  d <- data.frame(id = seq_len(U), C); names(d)[-1] <- paste0("y", 1:12)
+  o <- as.data.frame(suppressMessages(sppt_series(
+    d, "id", names(d)[-1], R = 999, seed = 1, correction = "BH",
+    verbose = FALSE)))
+  # the combined p-value is never much above the smaller of the two parts'
+  # reference p-values ordering, and here it carries the linear contrast
+  expect_lt(o$y_p_combined[1], o$y_p_omnibus[1])
+  expect_lte(o$y_p_combined_adj[1], 0.05)
+  expect_equal(o$y_category[1], "decreasing")
+  # with two periods the combined p-value is the omnibus p-value
+  cc <- c("BNEC2019", "BNEC2021")
+  om <- sppt_series(vancouver_ct, "id", cc, verbose = FALSE)
+  expect_equal(om$BNEC_p_combined, om$BNEC_p_omnibus)
 })

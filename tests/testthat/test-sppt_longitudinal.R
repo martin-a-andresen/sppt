@@ -301,3 +301,52 @@ test_that("summary gives Shape_p by Jenks class, split by curve", {
   expect_false("episode" %in% names(jt))
   expect_true(any(grepl("Quad, flat", out)))
 })
+
+test_that("correction adjusts each period across units and flags on it", {
+  cc <- paste0("BNER", 2016:2025)
+  r0 <- sppt_longitudinal(vancouver_ct, "id", cc, seed = 1,
+                          trend_type = "quadratic", create_maps = FALSE,
+                          create_time_plot = FALSE, verbose = FALSE)
+  r1 <- sppt_longitudinal(vancouver_ct, "id", cc, seed = 1,
+                          correction = "BY", trend_type = "quadratic",
+                          create_maps = FALSE, create_time_plot = FALSE,
+                          verbose = FALSE)
+  pm <- attr(r1, "pvalue_matrix")
+  pa <- attr(r1, "pvalue_adj_matrix")
+  expect_equal(attr(r1, "sppt_long_meta")$pvalue_type, "exact")
+  expect_equal(attr(r1, "sppt_long_meta")$correction, "BY")
+  expect_null(attr(r0, "pvalue_adj_matrix"))
+  expect_false(any(grepl("^pvalue_adj_", names(r0))))
+  for (t in 2:length(cc)) {
+    ok <- !is.na(pm[, t])
+    expect_equal(pa[ok, t], p.adjust(pm[ok, t], "BY"))
+    expect_equal(r1[[paste0("pvalue_adj_", cc[t])]], pa[, t])
+  }
+  # stable exactly when no period survives the correction
+  stab <- rowSums(pa[, -1] <= 0.05, na.rm = TRUE) == 0
+  expect_equal(r1$BNER_intervals_overlap_p == 1, stab)
+  expect_true(all(r1$BNER_Shape_p[stab] %in% c("stable", "no events")))
+  expect_true(all(r1$BNER_Shape_p[!stab] != "stable"))
+  # a correction never adds changed units
+  expect_lte(sum(!stab), sum(r0$BNER_intervals_overlap_p == 0))
+  # first against last: flags on adjusted p, sameness not reported
+  fl <- attr(r1, "first_last")
+  expect_null(fl$sameness)
+  expect_match(fl$sameness_note, "not reported")
+  elig <- !(vancouver_ct$BNER2016 == 0 & vancouver_ct$BNER2025 == 0)
+  pr <- perm_tests(vancouver_ct$BNER2016, vancouver_ct$BNER2025, elig,
+                   0.05, "exact", "shares")
+  expect_equal(fl$n_sig, sum(p.adjust(pr$p[elig], "BY") <= 0.05))
+  expect_error(sppt_longitudinal(vancouver_ct, "id", cc, correction = "x",
+                                 verbose = FALSE), "correction")
+  expect_warning(sppt_longitudinal(vancouver_ct, "id", cc, correction = "BH",
+                                   pvalue_type = "mid", create_maps = FALSE,
+                                   create_time_plot = FALSE, verbose = FALSE),
+                 "Mid-p")
+  expect_warning(sppt_longitudinal(vancouver_ct, "id", cc[1:3],
+                                   method = "bootstrap", B = 999,
+                                   correction = "BY", seed = 1,
+                                   create_maps = FALSE,
+                                   create_time_plot = FALSE, verbose = FALSE),
+                 "B >= ")
+})

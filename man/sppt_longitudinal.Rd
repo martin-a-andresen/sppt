@@ -13,6 +13,7 @@ sppt_longitudinal(
   B = "auto",
   seed = NULL,
   alpha = 0.05,
+  correction = "none",
   sameness_tau = 0.05,
   similarity = NULL,
   similarity_level = 0.95,
@@ -62,8 +63,9 @@ which is used to label the time axis.}
 period p-values are computed (see Description). \code{"bootstrap"}
 reproduces sppt 1.x and Andresen (2026).}
 
-\item{pvalue_type}{\code{"auto"} (default, mid-p), \code{"mid"} or \code{"exact"}: the
-permutation p-value. Ignored for bootstrap p-values.}
+\item{pvalue_type}{\code{"auto"} (default), \code{"mid"} or \code{"exact"}: the
+permutation p-value. \code{"auto"} uses mid-p values without a correction
+and exact p-values with one. Ignored for bootstrap p-values.}
 
 \item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
 bootstrap replicates for each period, for the envelopes
@@ -81,6 +83,11 @@ draws, the arrangement and cluster tests).}
 
 \item{alpha}{Numeric in (0, 1). Significance level for flagging a unit.
 Default \code{0.05}, recommended as a general default.}
+
+\item{correction}{Character. Multiple testing correction of each
+period's p-values across units, a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}:
+\code{"none"} (default), \code{"BY"}, \code{"BH"}, \code{"bonferroni"}, \code{"holm"},
+\code{"hochberg"} or \code{"hommel"}. See Multiple testing in Description.}
 
 \item{sameness_tau}{Numeric in (0, 1). Significance level of the sameness
 test for the first against the last period. Default \code{0.05}.}
@@ -197,7 +204,9 @@ summary and the maps.}
 \value{
 An \code{sf} object of class \code{sppt_long_result} containing the
 columns of \code{data} plus, for each period, \verb{pvalue_<count_col>} (\code{NA} for
-the base period) and, with \code{calculate_ci = TRUE}, \verb{<count_col>_L} and
+the base period), with a \code{correction} \verb{pvalue_adj_<count_col>} (the
+adjusted p-values, on which units are flagged), and, with
+\code{calculate_ci = TRUE}, \verb{<count_col>_L} and
 \verb{<count_col>_U} (envelope bounds). Unit-level results are named with
 \code{prefix}; the envelope versions appear only with \code{calculate_ci = TRUE}:
 \describe{
@@ -250,7 +259,8 @@ cluster test and, with \code{similarity = TRUE}, the degree of similarity
 \eqn{S_D} (see \code{\link[=sppt]{sppt()}} and \code{\link[=sppt_similarity]{sppt_similarity()}}).
 The S indices, Jenks breaks, trend tables and p-value matrix are stored as
 attributes (for example \code{attr(x, "si_overlap_p")},
-\code{attr(x, "interval_table_p_linear")}, \code{attr(x, "pvalue_matrix")}, and
+\code{attr(x, "interval_table_p_linear")}, \code{attr(x, "pvalue_matrix")} (and
+\code{attr(x, "pvalue_adj_matrix")} with a correction), and
 with \code{calculate_ci = TRUE} \code{attr(x, "s_index_overlap")} and
 \code{attr(x, "interval_table_linear")}). With
 \code{create_maps = TRUE} the maps are stored as a named list of \code{ggplot}
@@ -307,6 +317,25 @@ outlined on the \code{"p_first_last"} map. This summarises how far the pattern
 moved over the whole series; the trends describe how it got there. With
 bootstrap p-values the sameness test is not reported with
 \code{fix_base = TRUE}.
+
+\strong{Multiple testing.} No correction is applied by default, as in
+\code{\link[=sppt]{sppt()}}. With \code{correction}, a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}, each
+period's p-values are adjusted across the units tested in that period,
+the same family \code{\link[=sppt]{sppt()}} corrects for one comparison. Units are then
+flagged on the adjusted p-values, so a unit is stable when no period
+survives the correction, and the indices, trends, \code{Shape_p}, maps and
+Jenks tables follow those flags. \code{"BY"} controls the false discovery rate
+within each period under any dependence between units. The error rate
+is controlled period by period, not over all periods at once. The
+two-period check of a peak or dip, applied to units already classed as
+changed, stays at \code{alpha}. In the first against last comparison the
+units are flagged on adjusted p-values, the S index counts those flags,
+the cluster test uses them, and the sameness test is not reported;
+\eqn{S_D} uses the raw p-values. Permutation p-values are exact by
+default under a correction (\code{pvalue_type = "auto"}), because mid-p
+values are not valid p-values. With bootstrap p-values, \code{B = "auto"}
+raises \code{B} so that the smallest attainable p-value, \eqn{1/(B + 1)},
+can survive the correction among all units, which can need much memory.
 
 Trends are ordinary least squares fits of each unit's share (or count)
 on time, linear or quadratic, tested at \code{trend_alpha}. Units are also

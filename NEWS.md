@@ -59,9 +59,13 @@ confidence tiers have been removed.
   the contrasts (totals of 50 or more) and the chi-square for the omnibus
   and residual (500 or more, without a correction); the band is always
   exact or simulated. Monte Carlo mid-p values count ties at half weight.
-  `correction` adjusts the omnibus p-values and, under a correction,
-  re-simulates units at the Monte Carlo floor until the floor is below the
-  procedure's smallest threshold. Units are classed as stable, increasing
+  `correction` adjusts one combined p-value per unit: the statistic is the
+  stronger of the omnibus and linear-contrast evidence, calibrated against
+  the same exact or simulated null, so a steady trend that the omnibus
+  misses (as for a share that falls while the totals fall) is not lost to
+  the correction. Under a correction, units at the Monte Carlo floor are
+  re-simulated until the floor is below the procedure's smallest
+  threshold. Units are classed as stable, increasing
   or decreasing (linear, flattening or steepening), peak or dip (from the
   turning point of the fitted curve, anywhere inside the series), episode
   (a significant omnibus and band with one period carrying at least 60% of
@@ -73,6 +77,14 @@ confidence tiers have been removed.
   fitted quadratic, with peaks and dips anywhere in the series and curved
   trends labelled flattening or steepening. The `Trend` codes are unchanged,
   to reproduce earlier results.
+
+* `sppt_longitudinal()` gains `correction`, as in `sppt()`: each period's
+  p-values are adjusted across units (`pvalue_adj_<period>` columns), and
+  units are flagged, and trends and shapes fitted, on the adjusted values.
+  In the first against last comparison the S index and cluster test use
+  the adjusted flags and the sameness test is not reported. `pvalue_type =
+  "auto"` gives exact p-values under a correction, and `B = "auto"` raises
+  `B` for bootstrap p-values.
 
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation
