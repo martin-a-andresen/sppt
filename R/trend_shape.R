@@ -90,44 +90,49 @@ class_by_jenks <- function(cls, crv, bi, x1, episodes = TRUE) {
   out
 }
 
-# Lines of the class-by-Jenks table with a two-row header: groups (linear,
-# quadratic flattening, steepening and turning) over increasing and
-# decreasing, or peak and dip.
+# Lines of the class-by-Jenks table with a two-row header and vertical
+# lines between the groups: each pair (increasing and decreasing, or peak
+# and dip) sits between one pair of lines under its group label.
 class_by_jenks_lines <- function(jt) {
   w <- 5L
   iw <- max(8L, nchar(jt$baseline_interval))
-  num <- function(v) formatC(as.integer(v), width = w)
-  grp <- list(c("stable", "", "stable"),
-              c("linear_increasing", "Linear", "incr"),
-              c("linear_decreasing", "", "decr"),
-              c("flattening_increasing", "Quad, flat", "incr"),
-              c("flattening_decreasing", "", "decr"),
-              c("steepening_increasing", "Quad, steep", "incr"),
-              c("steepening_decreasing", "", "decr"),
-              c("peak", "Quad, turn", "peak"), c("dip", "", "dip"),
-              c("episode", "", "epis"), c("volatile", "", "volat"),
-              c("no_events", "", "none"))
-  grp <- Filter(function(g) g[1] %in% names(jt), grp)
-  top <- formatC("", width = iw, flag = "-")
-  sub <- formatC("interval", width = iw, flag = "-")
-  i <- 1L
-  while (i <= length(grp)) {
-    g <- grp[[i]]
-    if (nzchar(g[2])) {                     # a pair under one group label
-      top <- paste0(top, " ", formatC(g[2], width = 2L * w + 1L, flag = "-"))
-      sub <- paste0(sub, " ", formatC(g[3], width = w), " ",
-                    formatC(grp[[i + 1L]][3], width = w))
-      i <- i + 2L
-    } else {
-      top <- paste0(top, " ", formatC("", width = w))
-      sub <- paste0(sub, " ", formatC(g[3], width = w))
-      i <- i + 1L
-    }
+  groups <- list(
+    list("", c(stable = "stable")),
+    list("Linear", c(linear_increasing = "incr", linear_decreasing = "decr")),
+    list("Quad, flat", c(flattening_increasing = "incr",
+                         flattening_decreasing = "decr")),
+    list("Quad, steep", c(steepening_increasing = "incr",
+                          steepening_decreasing = "decr")),
+    list("Quad, turn", c(peak = "peak", dip = "dip")),
+    list("", c(episode = "episode")),
+    list("Volatile", c(volatile = "(no trend)")),
+    list("", c(no_events = "none")))
+  groups <- Filter(function(g) all(names(g[[2]]) %in% names(jt)), groups)
+  centre <- function(x, width) {
+    pad <- width - nchar(x); l <- pad %/% 2
+    paste0(strrep(" ", max(l, 0)), x, strrep(" ", max(pad - l, 0)))
   }
-  rows <- vapply(seq_len(nrow(jt)), function(r) {
-    paste0(formatC(jt$baseline_interval[r], width = iw, flag = "-"),
-           paste0(" ", vapply(grp, function(g) num(jt[[g[1]]][r]),
-                              character(1)), collapse = ""))
-  }, character(1))
-  c(top, sub, rows)
+  cw <- lapply(groups, function(g) pmax(w, nchar(g[[2]])))  # column widths
+  cell <- function(vals, widths)
+    paste0(" ", paste(mapply(function(v, wd) formatC(v, width = wd), vals,
+                             widths), collapse = " "), " ")
+  gw <- vapply(cw, function(x) sum(x) + length(x) + 1L, integer(1))
+  gw <- pmax(gw, vapply(groups, function(g) nchar(g[[1]]) + 2L, integer(1)))
+  pad_to <- function(x, width) paste0(x, strrep(" ", max(width - nchar(x), 0)))
+  top <- paste0(strrep(" ", iw), " |",
+                paste0(vapply(seq_along(groups), function(k)
+                  centre(groups[[k]][[1]], gw[k]), character(1)),
+                  collapse = "|"), "|")
+  sub <- paste0(formatC("interval", width = iw, flag = "-"), " |",
+                paste0(vapply(seq_along(groups), function(k)
+                  pad_to(cell(unname(groups[[k]][[2]]), cw[[k]]), gw[k]),
+                  character(1)), collapse = "|"), "|")
+  rule <- gsub("\\|", "+", gsub("[^|]", "-", sub))
+  rows <- vapply(seq_len(nrow(jt)), function(r)
+    paste0(formatC(jt$baseline_interval[r], width = iw, flag = "-"), " |",
+           paste0(vapply(seq_along(groups), function(k)
+             pad_to(cell(as.integer(unlist(jt[r, names(groups[[k]][[2]])])),
+                         cw[[k]]), gw[k]), character(1)),
+             collapse = "|"), "|"), character(1))
+  c(top, sub, rule, rows)
 }
