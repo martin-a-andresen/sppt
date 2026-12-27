@@ -46,6 +46,7 @@ Innovations}, 9, Article 12. \doi{10.1177/2059799116630659}
 Andresen, M.A. (2026). Testing longitudinal change in spatial
 distributions and patterns: An extension of the spatial point pattern
 test. \emph{Annals of the American Association of Geographers}, in press.
+\doi{10.1080/24694452.2026.2733304}
 
 Andresen, M.A. (2027). Properties of the spatial point pattern test:
 Unit-level performance, error geography, and cluster-level inference

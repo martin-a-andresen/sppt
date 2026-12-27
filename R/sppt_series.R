@@ -1,4 +1,4 @@
-#' Omnibus longitudinal test: one exact test per unit over all periods
+#' Series SPPT: one exact test per unit over all periods
 #'
 #' @description
 #' Tests, for each unit, whether its share of the study area's events stayed
@@ -30,7 +30,7 @@
 #' Cochran-Armitage trend test of the 2 x T table. A fifth statistic, the
 #' largest absolute standardized residual of any one period, \eqn{M}, gives
 #' the simultaneous band for plotting a unit's series
-#' ([plot.sppt_omnibus()]).
+#' ([plot.sppt_series()]).
 #'
 #' **Reported test.** The omnibus p-value (`p_omnibus`) is the test of
 #' whether the unit's share changed at all. The linear contrast is the test
@@ -82,29 +82,47 @@
 #' The chi-square is not used under a correction, because its relative
 #' error is largest in the far tail.
 #'
-#' **Classification** (provisional). First, a unit is an `"episode"` when
-#' the band is significant (`p_max` at most `alpha`) and the period of the
-#' largest standardized residual carries at least `episode_share` (default
-#' 0.6) of the omnibus statistic (`max_share`); `episode_period` is that
-#' period. A single unusual period also loads on the linear and quadratic
-#' contrasts, so without this step most strong one-period episodes are
-#' called trends or peaks. Otherwise, in order: a significant linear
-#' contrast gives `"increasing"` or `"decreasing"` (the unit's share rising
-#' or falling); otherwise a significant quadratic contrast gives `"peak"`
-#' or `"dip"`; otherwise a significant residual gives `"episode"`, with the
-#' period whose standardized residual, after the linear and quadratic parts
-#' are removed, is largest in `episode_period`; otherwise a significant
-#' omnibus gives `"irregular"`; otherwise `"stable"`. In simulations under
-#' Vancouver's totals, the episode step found a planted single-year tripling
-#' at the right period in 69 per cent of units with 200 events and 90 per
-#' cent with 500, and called 4.7 per cent of planted trends, steps, peaks
-#' and dips episodes. The classes are read from several uncorrected tests,
-#' so about 15 per cent of units with a constant share get a class other
-#' than `"stable"` at `alpha = 0.05`. Under a correction,
-#' only units whose adjusted omnibus p-value is at most `alpha` are
-#' classified, and the parts are read at `alpha` within them; other units
-#' are `"stable"`. Units with no events over the series are `"no events"`
-#' and are not tested.
+#' **Classification** (provisional). Each tested unit gets one class:
+#' \describe{
+#'   \item{`"episode"`}{The omnibus and the band are significant and the
+#'     period of the largest standardized residual carries at least
+#'     `episode_share` (default 0.6) of the omnibus statistic (`max_share`);
+#'     `episode_period` is that period. This is read first, because a single
+#'     unusual period also loads on the linear and quadratic contrasts.}
+#'   \item{`"peak"`, `"dip"`}{The quadratic contrast is significant and the
+#'     fitted curve (the linear and quadratic parts together, on the scale of
+#'     the unit's share) turns at a period strictly inside the series, in
+#'     `turning_period`. The turn need not be in the middle. When the linear
+#'     contrast is also significant, the turn must also show in the data:
+#'     the share at the turning period is significantly above (for a peak)
+#'     or below (for a dip) the share in both the first and the last period,
+#'     by the two-period test of [sppt()]. A quadratic cannot tell a floor
+#'     or ceiling at one end (zeros for a few periods, then a steep rise)
+#'     from a turn; unconfirmed turns are read as curved increases or
+#'     decreases.}
+#'   \item{`"increasing"`, `"decreasing"`}{The unit's share rises or falls.
+#'     With a significant quadratic contrast whose turning point is outside
+#'     the series, `curve` is `"flattening"` (the change slows, as in a
+#'     logarithmic or inverse shape) or `"steepening"` (the change speeds
+#'     up); with a significant linear contrast alone, `curve` is
+#'     `"linear"`.}
+#'   \item{`"volatile"`}{Stable but volatile: no trend, curve or episode,
+#'     but the omnibus, the residual or the band is significant. The share
+#'     moves more from period to period than chance allows, with no
+#'     direction. Events that come in bunches (several reports of one
+#'     incident, repeat victims) can also produce this.}
+#'   \item{`"stable"`}{Nothing significant.}
+#'   \item{`"no events"`}{Zero events in every period; not tested.}
+#' }
+#' Each part is read at `alpha`, uncorrected. Under a correction, only units
+#' whose adjusted omnibus p-value is at most `alpha` are classified; other
+#' units are `"stable"`. In simulations under Vancouver's totals, the episode
+#' rule found a planted single-year tripling at the right period in 68 per
+#' cent of units with 200 events and 90 per cent with 500, and called 3.3
+#' per cent of planted trends, steps, peaks and dips episodes. The classes
+#' are read from several uncorrected tests, so some units with a constant
+#' share (about 15 per cent at `alpha = 0.05` in those simulations) get a
+#' class other than `"stable"`.
 #'
 #' **Scope.** The test is on shares: a change shared proportionally by the
 #' whole study area leaves every share unchanged and is not detected. The
@@ -148,8 +166,9 @@
 #'   linear, quadratic, residual and maximum statistics (`p_omnibus`,
 #'   `p_omnibus_mid`, ...), `p_omnibus_adj` (with a correction only), the
 #'   simultaneous band critical value `band_crit` (the 1 - `alpha` quantile
-#'   of \eqn{M} under the null), `category` and `episode_period`.
-#'   Attributes: `"omnibus"` with the study-area totals, \eqn{q}, the
+#'   of \eqn{M} under the null), `category`, `curve`, `turning_period` and
+#'   `episode_period`.
+#'   Attributes: `"series"` with the study-area totals, \eqn{q}, the
 #'   contrast scores and the settings, and `"std_residuals"`, the
 #'   units-by-periods matrix of standardized residuals.
 #' @references
@@ -163,12 +182,12 @@
 #' @examples
 #' # Census tracts over ten years (fewer Monte Carlo draws to keep the
 #' # example quick; keep the default R for real analyses)
-#' o <- sppt_omnibus(vancouver_ct, group_col = "id",
+#' o <- sppt_series(vancouver_ct, group_col = "id",
 #'                   count_col = paste0("BNER", 2016:2025), R = 999, seed = 1)
 #' head(o[, c("id", "BNER_n", "BNER_category", "BNER_p_omnibus_mid")])
 #' plot(o, max_units = 4)
 #' @export
-sppt_omnibus <- function(data, group_col = "group", count_col,
+sppt_series <- function(data, group_col = "group", count_col,
                          alpha = 0.05,
                          pvalue_type = c("auto", "mid", "exact"),
                          correction = "none",
@@ -247,6 +266,8 @@ sppt_omnibus <- function(data, group_col = "group", count_col,
     count_col[tab[[paste0(prefix, "max_period")]]]
   tab[[paste0(prefix, "episode_period")]] <-
     count_col[tab[[paste0(prefix, "episode_period")]]]
+  tab[[paste0(prefix, "turning_period")]] <-
+    count_col[tab[[paste0(prefix, "turning_period")]]]
   out <- data
   for (nm in names(tab)) out[[nm]] <- tab[[nm]]
   if (inherits(data, "sf")) out <- sf::st_sf(out)
@@ -256,11 +277,11 @@ sppt_omnibus <- function(data, group_col = "group", count_col,
   info$prefix      <- prefix
   info$group_col   <- group_col
   info$pvalue_type <- pvalue_type
-  attr(out, "omnibus") <- info
+  attr(out, "series") <- info
   sr <- res$std_residuals
   dimnames(sr) <- list(as.character(df[[group_col]]), count_col)
   attr(out, "std_residuals") <- sr
-  class(out) <- c("sppt_omnibus", class(out))
+  class(out) <- c("sppt_series", class(out))
   if (verbose) print(out)
   invisible(out)
 }
@@ -312,8 +333,8 @@ omnibus_stats <- function(X, n, Nt, B) {
     z <- rep(0, nrow(X))
     return(list(Q = z, Z1 = z, Z2 = if (T_ >= 3) z else NA * z,
                 Res = if (T_ >= 4) z else NA * z, M = z,
-                Mper = rep(1L, nrow(X)), Eper = rep(1L, nrow(X)),
-                Msh = z, Sr = matrix(0, nrow(X), T_)))
+                Mper = rep(1L, nrow(X)), Msh = z,
+                Sr = matrix(0, nrow(X), T_)))
   }
   Q  <- as.vector((D^2) %*% (1 / q)) / s2
   Z1 <- as.vector(D %*% B[, 1L]) / sqrt(s2)
@@ -326,12 +347,7 @@ omnibus_stats <- function(X, n, Nt, B) {
   M   <- A[cbind(seq_len(nrow(A)), Mper)]
   P   <- sweep(D^2, 2L, q, "/")                # Pearson components
   Msh <- P[cbind(seq_len(nrow(P)), Mper)] / pmax(rowSums(P), 1e-300)
-  # Residual after the linear and quadratic parts, for the episode period
-  fit <- outer(Z1 * sqrt(s2), B[, 1L])
-  if (T_ >= 3) fit <- fit + outer(Z2 * sqrt(s2), B[, 2L])
-  Dres <- D - sweep(fit, 2L, q, "*")
-  Eper <- max.col(abs(sweep(Dres, 2L, sdt, "/")), ties.method = "first")
-  list(Q = Q, Z1 = Z1, Z2 = Z2, Res = Res, M = M, Mper = Mper, Eper = Eper,
+  list(Q = Q, Z1 = Z1, Z2 = Z2, Res = Res, M = M, Mper = Mper,
        Msh = Msh, Sr = Sr)
 }
 
@@ -492,7 +508,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                     p_quadratic = na, p_quadratic_mid = na,
                     p_residual = na, p_residual_mid = na,
                     p_max = na, p_max_mid = na, band_crit = na,
-                    category = "no events", episode_period = NA_integer_,
+                    category = "no events",
                     stringsAsFactors = FALSE)
   Sr_all <- matrix(NA_real_, U, T_)
   Rused  <- rep(NA_real_, U)
@@ -544,7 +560,6 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
     tab$p_max[idx]       <- pM$exact; tab$p_max_mid[idx]       <- pM$mid
     tab$band_crit[idx]   <- omnibus_quantile(st$M, nl$w, alpha)
     Sr_all[idx, ] <- ob$Sr
-    tab$episode_period[idx] <- ob$Eper
     if (mc) Rused[idx] <- nl$R
     contrast_asym[idx] <- use_norm
   }
@@ -582,7 +597,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                    "p_omnibus_adj", "p_linear", "p_linear_mid",
                    "p_quadratic", "p_quadratic_mid", "p_residual",
                    "p_residual_mid", "p_max", "p_max_mid", "band_crit",
-                   "category", "episode_period")]
+                   "category")]
   }
 
   sfx <- if (p_type == "mid") "_mid" else ""
@@ -591,28 +606,56 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
              else tested & !is.na(tab$p_omnibus_adj) &
                tab$p_omnibus_adj <= alpha
   cat_ <- ifelse(tested, "stable", "no events")
-  cat_[tested & sig("p_omnibus")] <- "irregular"
-  if (T_ >= 4) cat_[tested & sig("p_residual")] <- "episode"
+  # Trend shape from the fitted quadratic in period, g(t) = Z1 phi1(t) +
+  # Z2 phi2(t), on the scale of the unit's share relative to its expected
+  A <- Bc <- rep(NA_real_, U)
+  tt <- seq_len(T_)
   if (T_ >= 3) {
-    qs <- tested & sig("p_quadratic")
-    cat_[qs] <- ifelse(tab$z_quadratic[qs] > 0, "dip", "peak")
+    cf <- qr.solve(cbind(1, tt, tt^2), B)       # polynomial coefficients
+    A  <- tab$z_quadratic * cf[3, 2]
+    Bc <- tab$z_linear * cf[2, 1] + tab$z_quadratic * cf[2, 2]
   }
-  ls_ <- tested & sig("p_linear")
-  cat_[ls_] <- ifelse(tab$z_linear[ls_] > 0, "increasing", "decreasing")
-  # Episode step (rule C): a significant band whose period carries most of Q
-  ep_c <- rep(FALSE, U)
+  sh <- trend_shape(A, Bc, lin_sig = tested & sig("p_linear"),
+                    quad_sig = tested & T_ >= 3 & sig("p_quadratic"),
+                    lin_dir = sign(tab$z_linear), T_ = T_,
+                    turn_ok = function(i, k, peak) {
+                      want <- ifelse(peak, 1, -1)
+                      d1 <- pair_share_dir(C[i, 1], C[cbind(i, k)],
+                                           rep(Nt[1], length(i)), Nt[k],
+                                           p_type, alpha)
+                      dT <- pair_share_dir(C[i, T_], C[cbind(i, k)],
+                                           rep(Nt[T_], length(i)), Nt[k],
+                                           p_type, alpha)
+                      d1 == want & dT == want
+                    })
+  curve <- rep(NA_character_, U); turning <- rep(NA_integer_, U)
+  has <- tested & !is.na(sh$class)
+  cat_[has] <- sh$class[has]
+  curve[has] <- sh$curve[has]; turning[has] <- sh$turning[has]
+  # Episode: the omnibus and the band significant, and one period carrying
+  # at least episode_share of the omnibus statistic
+  tab$episode_period <- NA_integer_
   if (!is.null(episode_share) && T_ >= 3) {
-    ep_c <- tested & sig("p_max") & !is.na(tab$max_share) &
+    ep <- tested & sig("p_omnibus") & sig("p_max") & !is.na(tab$max_share) &
       tab$max_share >= episode_share - 1e-12
-    cat_[ep_c] <- "episode"
-    tab$episode_period[ep_c] <- tab$max_period[ep_c]
+    cat_[ep] <- "episode"
+    curve[ep] <- NA; turning[ep] <- NA
+    tab$episode_period[ep] <- tab$max_period[ep]
   }
+  # Volatile: no trend, curve or episode, but more movement than chance
+  vol <- tested & cat_ == "stable" &
+    (sig("p_omnibus") | sig("p_residual") | sig("p_max"))
+  cat_[vol] <- "volatile"
   if (correction != "none") {
-    cat_[tested & !changed] <- "stable"
-    cat_[changed & cat_ == "stable"] <- "irregular"
+    off <- tested & !changed
+    cat_[off] <- "stable"; curve[off] <- NA; turning[off] <- NA
+    cat_[changed & cat_ == "stable"] <- "volatile"
   }
   tab$category <- cat_
+  tab$curve <- curve
+  tab$turning_period <- turning
   tab$episode_period[cat_ != "episode"] <- NA_integer_
+  tab <- tab[, c(setdiff(names(tab), "episode_period"), "episode_period")]
   list(table = tab, std_residuals = Sr_all,
        info = list(totals = Nt, q = q, basis = B, alpha = alpha,
                    p_type = p_type, correction = correction, route = route,
@@ -628,11 +671,11 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
 }
 
 #' @export
-print.sppt_omnibus <- function(x, ...) {
-  info <- attr(x, "omnibus")
+print.sppt_series <- function(x, ...) {
+  info <- attr(x, "series")
   if (is.null(info) || is.null(info$prefix) ||
       !paste0(info$prefix, "category") %in% names(x)) {
-    class(x) <- setdiff(class(x), "sppt_omnibus")
+    class(x) <- setdiff(class(x), "sppt_series")
     return(print(x, ...))
   }
   p <- info$prefix
@@ -642,7 +685,7 @@ print.sppt_omnibus <- function(x, ...) {
   fmt <- function(v) format(v, big.mark = ",", scientific = FALSE)
   W <- 66L
   wl <- function(...) cat(..., "\n", sep = "")
-  wl(strrep("=", W)); wl("Omnibus Longitudinal SPPT"); wl(strrep("=", W))
+  wl(strrep("=", W)); wl("Series SPPT: all periods, no base period"); wl(strrep("=", W))
   cat(field_lines("Periods", sprintf("%d (%s to %s)", length(info$periods),
                                      info$periods[1],
                                      info$periods[length(info$periods)])))
@@ -678,18 +721,31 @@ print.sppt_omnibus <- function(x, ...) {
                                      if (info$correction == "none") "" else "adjusted ")))
   wl(strrep("-", W))
   lev <- c("stable", "increasing", "decreasing", "peak", "dip", "episode",
-           "irregular", "no events")
+           "volatile", "no events")
+  lab <- c(stable = "stable", increasing = "increasing",
+           decreasing = "decreasing", peak = "peak", dip = "dip",
+           episode = "episode", volatile = "stable but volatile",
+           `no events` = "no events")
   tb <- table(factor(cat_, lev))
+  cv <- df[[paste0(p, "curve")]]
   for (k in lev) {
     if (k == "no events") next
-    cat(sprintf("  %-14s : %6s  (%5.1f%% of tested units)\n", k,
+    cat(sprintf("  %-20s : %6s  (%5.1f%% of tested units)\n", lab[[k]],
                 fmt(tb[[k]]), if (tested) 100 * tb[[k]] / tested else 0))
+    if (k %in% c("increasing", "decreasing") && tb[[k]] > 0) {
+      cc <- table(factor(cv[cat_ == k], c("linear", "flattening", "steepening")))
+      cat(sprintf("  %-20s   %s\n", "",
+                  paste(sprintf("%s %s", names(cc), fmt(as.vector(cc))),
+                        collapse = ", ")))
+    }
   }
+  cat(sprintf("  %-20s : %6s  (zero events in every period; not tested)\n",
+              "no events", fmt(tb[["no events"]])))
   wl(strrep("-", W))
   note <- if (info$correction == "none")
-    "The omnibus p-value tests whether a unit's share changed. A unit is an episode when its band is significant and one period carries most of the omnibus statistic; otherwise categories follow the linear, quadratic and residual parts in that order, each tested at alpha, uncorrected. The linear contrast can find a trend that the omnibus does not."
+    "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant quadratic contrast gives a peak or dip when the fitted curve turns inside the series, or a curved increase or decrease when it does not; a significant linear contrast alone gives a linear increase or decrease. Units with none of these but a significant omnibus, residual or band are stable but volatile: more movement than chance, with no direction. Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."
   else
-    "The omnibus p-value tests whether a unit's share changed. Only units whose adjusted omnibus p-value is at most alpha are classified; within them, categories follow the linear, quadratic and residual parts in that order, each read at alpha."
+    "The omnibus p-value tests whether a unit's share changed. Only units whose adjusted omnibus p-value is at most alpha are classified; within them, the parts are read at alpha as without a correction, and units with no trend, curve or episode are stable but volatile."
   cat(field_lines("Note", paste(note, "A shared proportional change in every unit is not a change in shares and is not detected.")))
   wl(strrep("=", W))
   invisible(x)
@@ -711,7 +767,7 @@ print.sppt_omnibus <- function(x, ...) {
 #' is spread over many periods, and a period can fall outside the band of a
 #' unit whose omnibus p-value is above `alpha`.
 #'
-#' @param x A result of [sppt_omnibus()].
+#' @param x A result of [sppt_series()].
 #' @param units Unit ids (values of `group_col`) to draw. `NULL` (default)
 #'   draws units that changed or have a significant part (not `"stable"`),
 #'   those with the largest standardized residual first.
@@ -721,11 +777,11 @@ print.sppt_omnibus <- function(x, ...) {
 #' @param ... Unused.
 #' @return A `ggplot` object, invisibly; it is also printed.
 #' @export
-plot.sppt_omnibus <- function(x, units = NULL, max_units = 12L, ncol = NULL,
+plot.sppt_series <- function(x, units = NULL, max_units = 12L, ncol = NULL,
                               ...) {
-  info <- attr(x, "omnibus")
+  info <- attr(x, "series")
   if (is.null(info) || is.null(info$group_col))
-    stop("`x` is not a full result of sppt_omnibus().", call. = FALSE)
+    stop("`x` is not a full result of sppt_series().", call. = FALSE)
   p  <- info$prefix
   df <- if (inherits(x, "sf")) sf::st_drop_geometry(x) else as.data.frame(x)
   ids <- as.character(df[[info$group_col]])

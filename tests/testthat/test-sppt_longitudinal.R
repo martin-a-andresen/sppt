@@ -255,3 +255,31 @@ test_that("large patterns use the multinomial bootstrap and keep valid envelopes
   expect_true(all(x$Y2_L <= x$Y2_U))
   expect_true(mean(share >= x$Y2_L & share <= x$Y2_U) > 0.9)
 })
+
+test_that("Shape reads the turning point and keeps Trend unchanged", {
+  tt <- 1:12
+  M <- rbind(early_peak = round(3 * (70 - 1.2 * (tt - 5)^2)),
+             floor_rise = c(0, 0, 0, 0, 1, 2, 4, 8, 12, 16, 20, 25),
+             flat = rep(30, 12), empty = rep(0, 12))
+  M <- rbind(M, 50000 - colSums(M))
+  d <- data.frame(id = seq_len(nrow(M)), M)
+  names(d)[-1] <- paste0("y", 2001:2012)
+  cnt <- names(d)[-1]
+  d$x <- seq_len(nrow(d)); d$yy <- 0
+  d <- sf::st_as_sf(d, coords = c("x", "yy"), crs = 3005)
+  o <- sf::st_drop_geometry(suppressWarnings(
+    sppt_longitudinal(d, group_col = "id", count_col = cnt,
+                      trend_type = "quadratic", create_maps = FALSE,
+                      create_time_plot = FALSE, verbose = FALSE)))
+  sh <- o[[grep("Shape_p$", names(o), value = TRUE)]]
+  expect_equal(sh[1], "peak")
+  expect_equal(sh[2], "increasing")
+  expect_equal(sh[3], "stable")
+  expect_equal(sh[4], "no events")
+  expect_true(all(sh %in% c("stable", "increasing", "decreasing", "peak",
+                            "dip", "volatile", "no events")))
+  expect_true(o[[grep("Turning_p$", names(o), value = TRUE)]][1] %in%
+                c("y2004", "y2005", "y2006"))
+  expect_true(is.na(o[[grep("Turning_p$", names(o), value = TRUE)]][2]))
+  expect_true(grep("Trend_p$", names(o), value = TRUE) %in% names(o))
+})

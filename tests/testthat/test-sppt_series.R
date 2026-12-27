@@ -50,7 +50,7 @@ test_that("with two periods it reproduces the pairwise permutation test", {
   for (pt in c("exact", "mid")) {
     pw <- sppt(vancouver_ct, group_col = "id", count_col = cc, seed = 1,
                pvalue_type = pt, verbose = FALSE, create_maps = FALSE)
-    om <- sppt_omnibus(vancouver_ct, group_col = "id", count_col = cc,
+    om <- sppt_series(vancouver_ct, group_col = "id", count_col = cc,
                        verbose = FALSE)
     col <- if (pt == "exact") "BNEC_p_omnibus" else "BNEC_p_omnibus_mid"
     # sppt() stores p-values to 6 significant digits
@@ -65,8 +65,8 @@ test_that("Monte Carlo agrees with exact enumeration", {
   d <- data.frame(id = 1:3, y1 = c(3, 0, 1), y2 = c(1, 2, 1), y3 = c(0, 1, 2),
                   y4 = c(0, 2, 0), y5 = c(1, 0, 1))
   d <- rbind(d, data.frame(id = 4, y1 = 90, y2 = 80, y3 = 70, y4 = 65, y5 = 60))
-  ex <- sppt_omnibus(d, "id", paste0("y", 1:5), verbose = FALSE)
-  mc <- sppt_omnibus(d, "id", paste0("y", 1:5), route = "monte_carlo",
+  ex <- sppt_series(d, "id", paste0("y", 1:5), verbose = FALSE)
+  mc <- sppt_series(d, "id", paste0("y", 1:5), route = "monte_carlo",
                      R = 99999, seed = 1, verbose = FALSE)
   expect_true(all(ex$y_route[1:3] == "exact"))
   expect_true(all(mc$y_route == "monte_carlo"))
@@ -77,15 +77,15 @@ test_that("Monte Carlo agrees with exact enumeration", {
 
 test_that("units with no events are not tested, and inputs are checked", {
   d <- data.frame(id = 1:3, a1 = c(0, 4, 2), a2 = c(0, 1, 3), a3 = c(0, 0, 5))
-  o <- sppt_omnibus(d, "id", c("a1", "a2", "a3"), verbose = FALSE)
+  o <- sppt_series(d, "id", c("a1", "a2", "a3"), verbose = FALSE)
   expect_equal(o$a_category[1], "no events")
   expect_true(is.na(o$a_p_omnibus[1]))
   expect_true(all(!is.na(o$a_p_omnibus[2:3])))
-  expect_error(sppt_omnibus(d, "id", "a1"), "at least 2")
+  expect_error(sppt_series(d, "id", "a1"), "at least 2")
   d$a2[2] <- -1
-  expect_error(sppt_omnibus(d, "id", c("a1", "a2")), "non-negative")
+  expect_error(sppt_series(d, "id", c("a1", "a2")), "non-negative")
   d2 <- data.frame(id = 1:2, b1 = c(1, 2), b2 = c(0, 0))
-  expect_error(sppt_omnibus(d2, "id", c("b1", "b2")), "no events")
+  expect_error(sppt_series(d2, "id", c("b1", "b2")), "no events")
 })
 
 test_that("planted trends, episodes and stable units", {
@@ -95,7 +95,7 @@ test_that("planted trends, episodes and stable units", {
   M <- rbind(M, 2000 - colSums(M))
   d <- data.frame(id = 1:4, M)
   names(d)[-1] <- paste0("x", 2011:2020)
-  o <- sppt_omnibus(d, "id", names(d)[-1], seed = 1, verbose = FALSE)
+  o <- sppt_series(d, "id", names(d)[-1], seed = 1, verbose = FALSE)
   expect_equal(o$x_category[1], "increasing")
   expect_equal(o$x_category[3], "stable")
   # The spike is located and its residual is significant; a spike in the
@@ -123,7 +123,7 @@ test_that("Monte Carlo mid-p counts ties at half weight", {
 test_that("asymptotic routes replace Monte Carlo above the cutoffs only", {
   ct <- sf::st_drop_geometry(vancouver_ct)
   yrs <- paste0("BNER", 2003:2025)
-  o <- as.data.frame(sppt_omnibus(ct, "id", yrs, R = 199, seed = 1,
+  o <- as.data.frame(sppt_series(ct, "id", yrs, R = 199, seed = 1,
                                   verbose = FALSE))
   big <- o$BNER_n >= 500
   expect_true(all(o$BNER_route[big] == "chisq"))
@@ -136,14 +136,14 @@ test_that("asymptotic routes replace Monte Carlo above the cutoffs only", {
   mid <- o$BNER_n >= 50 & o$BNER_route == "monte_carlo"
   expect_equal(o$BNER_p_linear[mid], 2 * pnorm(-abs(o$BNER_z_linear[mid])))
   # off, and never under a correction
-  o2 <- as.data.frame(sppt_omnibus(ct, "id", yrs, R = 199, seed = 1,
+  o2 <- as.data.frame(sppt_series(ct, "id", yrs, R = 199, seed = 1,
                                    asymptotic = FALSE, verbose = FALSE))
   expect_false(any(o2$BNER_route == "chisq"))
   o3 <- suppressWarnings(suppressMessages(
-    sppt_omnibus(ct, "id", yrs, R = 199, R_max = 199, seed = 1,
+    sppt_series(ct, "id", yrs, R = 199, R_max = 199, seed = 1,
                  correction = "BH", verbose = FALSE)))
   expect_false(any(as.data.frame(o3)$BNER_route == "chisq"))
-  expect_error(sppt_omnibus(ct, "id", yrs, asymptotic = c(a = 1, b = 2),
+  expect_error(sppt_series(ct, "id", yrs, asymptotic = c(a = 1, b = 2),
                             verbose = FALSE), "names")
 })
 
@@ -156,7 +156,7 @@ test_that("a correction refines the floor, adjusts and gates the classes", {
   d <- data.frame(id = seq_len(U), C)
   names(d)[-1] <- paste0("Y", 1:10)
   cnt <- paste0("Y", 1:10)
-  o <- suppressMessages(sppt_omnibus(d, "id", cnt, R = 99, seed = 2,
+  o <- suppressMessages(sppt_series(d, "id", cnt, R = 99, seed = 2,
                                      correction = "BY", verbose = FALSE))
   t1 <- as.data.frame(o)
   thr <- 0.05 / (U * sum(1 / seq_len(U)))
@@ -164,23 +164,23 @@ test_that("a correction refines the floor, adjusts and gates the classes", {
   expect_lte(t1$Y_p_omnibus[1], thr)                  # below the BY threshold
   expect_equal(t1$Y_p_omnibus_adj,
                p.adjust(t1$Y_p_omnibus, "BY"))          # exact p under "auto"
-  expect_true(t1$Y_category[1] %in% c("increasing", "irregular"))
+  expect_true(t1$Y_category[1] %in% c("increasing", "volatile"))
   ch <- t1$Y_p_omnibus_adj <= 0.05
   expect_true(all(t1$Y_category[!ch] == "stable"))
-  expect_true(attr(o, "omnibus")$refined_totals >= 1)
+  expect_true(attr(o, "series")$refined_totals >= 1)
   # capped refinement warns
   expect_warning(suppressMessages(
-    sppt_omnibus(d, "id", cnt, R = 99, R_max = 999, seed = 2,
+    sppt_series(d, "id", cnt, R = 99, R_max = 999, seed = 2,
                  correction = "BY", verbose = FALSE)), "floor")
   expect_warning(suppressMessages(
-    sppt_omnibus(d, "id", cnt, R = 99, seed = 2, correction = "BH",
+    sppt_series(d, "id", cnt, R = 99, seed = 2, correction = "BH",
                  pvalue_type = "mid", verbose = FALSE)), "Mid-p")
-  expect_error(sppt_omnibus(d, "id", cnt, correction = "fdr",
+  expect_error(sppt_series(d, "id", cnt, correction = "fdr",
                             verbose = FALSE), "correction")
 })
 
 test_that("plot draws named or flagged units with the band", {
-  o <- sppt_omnibus(vancouver_ct, "id", paste0("BNER", 2016:2025), R = 199,
+  o <- sppt_series(vancouver_ct, "id", paste0("BNER", 2016:2025), R = 199,
                     seed = 1, verbose = FALSE)
   pdf(NULL); on.exit(dev.off())
   g <- plot(o, units = o$id[1:2])
@@ -199,7 +199,7 @@ test_that("rule C calls strong single-period spikes episodes", {
   M <- rbind(M, 2000 - colSums(M))
   d <- data.frame(id = 1:4, M)
   names(d)[-1] <- paste0("x", 2011:2020)
-  o <- as.data.frame(sppt_omnibus(d, "id", names(d)[-1], seed = 1,
+  o <- as.data.frame(sppt_series(d, "id", names(d)[-1], seed = 1,
                                   verbose = FALSE))
   expect_equal(o$x_category[1:2], c("episode", "episode"))
   expect_equal(o$x_episode_period[1:2], c("x2015", "x2012"))
@@ -211,9 +211,52 @@ test_that("rule C calls strong single-period spikes episodes", {
   P <- (unlist(d[1, -1]) - E)^2 / E
   expect_equal(o$x_max_share[1], unname(P[5] / sum(P)))
   # without the step, the precedence rule calls them a peak and a trend
-  o0 <- as.data.frame(sppt_omnibus(d, "id", names(d)[-1], seed = 1,
+  o0 <- as.data.frame(sppt_series(d, "id", names(d)[-1], seed = 1,
                                    episode_share = NULL, verbose = FALSE))
   expect_false(any(o0$x_category[1:2] == "episode"))
-  expect_error(sppt_omnibus(d, "id", names(d)[-1], episode_share = 2,
+  expect_error(sppt_series(d, "id", names(d)[-1], episode_share = 2,
                             verbose = FALSE), "episode_share")
+})
+
+test_that("the turning point separates peaks and dips from curved trends", {
+  tt <- 1:12
+  shapes <- rbind(
+    early_peak = round(40 * exp(-((tt - 4) / 2.5)^2) + 8),      # peak at 4
+    late_dip   = round(60 - 45 * exp(-((tt - 8) / 2.5)^2)),     # dip at 8
+    log_rise   = round(10 + 25 * log(tt)),                      # flattening
+    exp_rise   = round(3 * exp(0.25 * tt)),                     # steepening
+    inv_fall   = round(5 * (30 + 40 * exp(-0.3 * tt))),         # flattening
+    floor_rise = c(0, 0, 0, 0, 1, 2, 4, 8, 12, 16, 20, 25))     # floor, then up
+  M <- rbind(shapes, 50000 - colSums(shapes))                   # flat totals
+  d <- data.frame(id = seq_len(nrow(M)), M)
+  names(d)[-1] <- paste0("y", 2001:2012)
+  o <- as.data.frame(sppt_series(d, "id", names(d)[-1], seed = 1,
+                                  verbose = FALSE))
+  cls <- setNames(o$y_category[1:6], rownames(shapes))
+  crv <- setNames(o$y_curve[1:6], rownames(shapes))
+  expect_equal(unname(cls["early_peak"]), "peak")
+  expect_true(o$y_turning_period[1] %in% c("y2003", "y2004", "y2005"))
+  expect_equal(unname(cls["late_dip"]), "dip")
+  expect_true(o$y_turning_period[2] %in% c("y2007", "y2008", "y2009"))
+  expect_equal(unname(cls[c("log_rise", "exp_rise", "floor_rise")]),
+               rep("increasing", 3))
+  expect_equal(unname(crv[c("log_rise", "exp_rise")]),
+               c("flattening", "steepening"))
+  expect_equal(unname(cls["inv_fall"]), "decreasing")
+  expect_equal(unname(crv["inv_fall"]), "flattening")
+  # the fitted curve of the floor then rise turns inside the series, but
+  # the data show no fall before it
+  expect_true(is.na(o$y_turning_period[6]))
+})
+
+test_that("volatile units have no trend, curve or episode", {
+  zig <- rep(c(60, 20), 6)                                   # alternating
+  M <- rbind(zig, rep(40, 12))
+  M <- rbind(M, 50000 - colSums(M))
+  d <- data.frame(id = 1:3, M); names(d)[-1] <- paste0("y", 2001:2012)
+  o <- as.data.frame(sppt_series(d, "id", names(d)[-1], seed = 1,
+                                  verbose = FALSE))
+  expect_equal(o$y_category[1:2], c("volatile", "stable"))
+  expect_true(is.na(o$y_curve[1]))
+  expect_false(any(o$y_category == "irregular"))
 })
