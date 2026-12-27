@@ -221,10 +221,11 @@ the turning point of the fitted quadratic (with \code{trend_type = "quadratic"})
 \code{"dip"}, \code{"volatile"} (changed, with no trend or curve), \code{"stable"}
 or \code{"no events"} (zero in every period). With a significant quadratic
 term, a turn at a period strictly inside the series is a peak or dip
-in \code{Turning}; when the linear trend is also significant, the turn
-must also show in the data, with the period at the turn significantly
-above (peak) or below (dip) both the first and the last period by the
-two-period test. Other significant curves are increases or decreases
+in \code{Turning}, placed from the data (the period with the highest or
+lowest three-period moving average); when the linear trend is also
+significant, the fitted curve must be significantly higher (peak) or
+lower (dip) at the turn than at both the first and the last period,
+by t-tests on the quadratic fit. Other significant curves are increases or decreases
 with \code{Curve} \code{"flattening"} or \code{"steepening"}; a significant linear
 trend alone gives \code{Curve} \code{"linear"}. Unlike \code{Trend}, this classes a
 peak or dip with no overall slope, and a turn anywhere in the series.

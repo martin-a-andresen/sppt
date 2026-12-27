@@ -14,6 +14,7 @@ sppt_series(
   route = c("auto", "exact", "monte_carlo"),
   asymptotic = c(contrast = 50, omnibus = 500),
   episode_share = 0.6,
+  contrast_share = 0.25,
   max_support = 2e+05,
   R = 9999L,
   R_max = 1e+07,
@@ -52,6 +53,11 @@ the residual: a vector \code{c(contrast = 50, omnibus = 500)} (default).
 the period of the largest standardized residual for a unit with a
 significant band to be called an episode. Default 0.6. \code{NULL} turns
 the step off.}
+
+\item{contrast_share}{Smallest share of the omnibus statistic that the
+linear and quadratic contrasts together must carry, when the residual
+is significant, for a unit to be classed by its trend or curve rather
+than as volatile. Default 0.25. \code{NULL} turns the step off.}
 
 \item{max_support}{Largest null support enumerated exactly under
 \code{route = "auto"}. Default 2e5.}
@@ -178,15 +184,15 @@ period of the largest standardized residual carries at least
 unusual period also loads on the linear and quadratic contrasts.}
 \item{\code{"peak"}, \code{"dip"}}{The quadratic contrast is significant and the
 fitted curve (the linear and quadratic parts together, on the scale of
-the unit's share) turns at a period strictly inside the series, in
-\code{turning_period}. The turn need not be in the middle. When the linear
-contrast is also significant, the turn must also show in the data:
-the share at the turning period is significantly above (for a peak)
-or below (for a dip) the share in both the first and the last period,
-by the two-period test of \code{\link[=sppt]{sppt()}}. A quadratic cannot tell a floor
-or ceiling at one end (zeros for a few periods, then a steep rise)
-from a turn; unconfirmed turns are read as curved increases or
-decreases.}
+the unit's share) turns inside the series; the turn need not be in
+the middle. \code{turning_period} is placed from the data: the period,
+between the first and last, with the highest (peak) or lowest (dip)
+three-period moving average of the unit's share relative to its
+expected share. When the linear contrast is also significant, the
+fitted curve must be significantly higher (peak) or lower (dip) at
+the turning period than at both the first and the last period, by a
+z-test on the two contrasts; otherwise the unit is a curved increase
+or decrease.}
 \item{\code{"increasing"}, \code{"decreasing"}}{The unit's share rises or falls.
 With a significant quadratic contrast whose turning point is outside
 the series, \code{curve} is \code{"flattening"} (the change slows, as in a
@@ -194,7 +200,11 @@ logarithmic or inverse shape) or \code{"steepening"} (the change speeds
 up); with a significant linear contrast alone, \code{curve} is
 \code{"linear"}.}
 \item{\code{"volatile"}}{Stable but volatile: no trend, curve or episode,
-but the omnibus, the residual or the band is significant. The share
+but the omnibus, the residual or the band is significant. A unit
+whose trend or curve carries less than \code{contrast_share} (default a
+quarter) of the omnibus statistic, beside a significant residual, is
+also volatile: the contrasts then pick up small accidental tilts in a
+series that mostly moves up and down. The share
 moves more from period to period than chance allows, with no
 direction. Events that come in bunches (several reports of one
 incident, repeat victims) can also produce this.}
@@ -203,10 +213,12 @@ incident, repeat victims) can also produce this.}
 }
 Each part is read at \code{alpha}, uncorrected. Under a correction, only units
 whose adjusted omnibus p-value is at most \code{alpha} are classified; other
-units are \code{"stable"}. In simulations under Vancouver's totals, the episode
-rule found a planted single-year tripling at the right period in 68 per
-cent of units with 200 events and 90 per cent with 500, and called 3.3
-per cent of planted trends, steps, peaks and dips episodes. The classes
+units are \code{"stable"}. In simulations under Vancouver's burglary totals,
+a planted single-year tripling was an episode at the right period in 58
+per cent of units with 200 events and 86 per cent with 500; 1.8 per cent
+of other planted shapes were called episodes; peaks and dips in the
+middle of the series were classed correctly in 83 to 96 per cent of units
+with 500 events, and alternating series were volatile in 99 per cent. The classes
 are read from several uncorrected tests, so some units with a constant
 share (about 15 per cent at \code{alpha = 0.05} in those simulations) get a
 class other than \code{"stable"}.

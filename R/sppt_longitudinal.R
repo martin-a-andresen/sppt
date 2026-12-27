@@ -166,10 +166,11 @@
 #'     `"dip"`, `"volatile"` (changed, with no trend or curve), `"stable"`
 #'     or `"no events"` (zero in every period). With a significant quadratic
 #'     term, a turn at a period strictly inside the series is a peak or dip
-#'     in `Turning`; when the linear trend is also significant, the turn
-#'     must also show in the data, with the period at the turn significantly
-#'     above (peak) or below (dip) both the first and the last period by the
-#'     two-period test. Other significant curves are increases or decreases
+#'     in `Turning`, placed from the data (the period with the highest or
+#'     lowest three-period moving average); when the linear trend is also
+#'     significant, the fitted curve must be significantly higher (peak) or
+#'     lower (dip) at the turn than at both the first and the last period,
+#'     by t-tests on the quadratic fit. Other significant curves are increases or decreases
 #'     with `Curve` `"flattening"` or `"steepening"`; a significant linear
 #'     trend alone gives `Curve` `"linear"`. Unlike `Trend`, this classes a
 #'     peak or dip with no overall slope, and a turn anywhere in the series.
@@ -1210,15 +1211,33 @@ fit_unit_trends <- function(Y, stable, trend_type, alpha_trend, C = NULL,
                       quad_sig = quad_sig, lin_dir = sign(out$Linear_bt),
                       T_ = T_,
                       turn_ok = function(i, k, peak) {
-                        want <- ifelse(peak, 1, -1)
-                        d1 <- pair_share_dir(C[i, 1], C[cbind(i, k)],
-                                             rep(totals[1], length(i)),
-                                             totals[k], p_type, alpha, test)
-                        dT <- pair_share_dir(C[i, T_], C[cbind(i, k)],
-                                             rep(totals[T_], length(i)),
-                                             totals[k], p_type, alpha, test)
-                        d1 == want & dT == want
-                      })
+                        # t-tests of the fitted quadratic at the turn
+                        # against the first and last periods
+                        vapply(seq_along(i), function(j) {
+                          y <- as.numeric(Y[i[j], ])
+                          f <- stats::lm(y ~ time + tsq)
+                          V <- stats::vcov(f); b <- stats::coef(f)
+                          df <- f$df.residual
+                          if (df < 1 || anyNA(V)) return(FALSE)
+                          tc <- stats::qt(1 - alpha_trend / 2, df)
+                          ok <- function(e) {
+                            cvec <- c(0, k[j] - e, k[j]^2 - e^2)
+                            d <- sum(cvec * b)
+                            se <- sqrt(max(drop(t(cvec) %*% V %*% cvec), 0))
+                            se > 0 && (if (peak[j]) d else -d) / se >= tc
+                          }
+                          w <- if (peak[j]) 1 else -1
+                          dir_ok <- w * (y[k[j]] - y[1]) > 0 &&
+                            w * (y[k[j]] - y[T_]) > 0
+                          dat <- pair_share_dir(C[i[j], c(1, T_)],
+                                                rep(C[i[j], k[j]], 2),
+                                                totals[c(1, T_)],
+                                                rep(totals[k[j]], 2),
+                                                p_type, alpha, test)
+                          (ok(1) && ok(T_) && dir_ok) || all(dat == w)
+                        }, logical(1))
+                      },
+                      turn_at = function(i, peak) turn_from_data(Y, i, peak))
     shape <- ifelse(stable, "stable", "volatile")
     has <- !stable & !is.na(sh$class)
     shape[has] <- sh$class[has]

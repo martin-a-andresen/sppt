@@ -95,15 +95,15 @@
 #'     unusual period also loads on the linear and quadratic contrasts.}
 #'   \item{`"peak"`, `"dip"`}{The quadratic contrast is significant and the
 #'     fitted curve (the linear and quadratic parts together, on the scale of
-#'     the unit's share) turns at a period strictly inside the series, in
-#'     `turning_period`. The turn need not be in the middle. When the linear
-#'     contrast is also significant, the turn must also show in the data:
-#'     the share at the turning period is significantly above (for a peak)
-#'     or below (for a dip) the share in both the first and the last period,
-#'     by the two-period test of [sppt()]. A quadratic cannot tell a floor
-#'     or ceiling at one end (zeros for a few periods, then a steep rise)
-#'     from a turn; unconfirmed turns are read as curved increases or
-#'     decreases.}
+#'     the unit's share) turns inside the series; the turn need not be in
+#'     the middle. `turning_period` is placed from the data: the period,
+#'     between the first and last, with the highest (peak) or lowest (dip)
+#'     three-period moving average of the unit's share relative to its
+#'     expected share. When the linear contrast is also significant, the
+#'     fitted curve must be significantly higher (peak) or lower (dip) at
+#'     the turning period than at both the first and the last period, by a
+#'     z-test on the two contrasts; otherwise the unit is a curved increase
+#'     or decrease.}
 #'   \item{`"increasing"`, `"decreasing"`}{The unit's share rises or falls.
 #'     With a significant quadratic contrast whose turning point is outside
 #'     the series, `curve` is `"flattening"` (the change slows, as in a
@@ -111,7 +111,11 @@
 #'     up); with a significant linear contrast alone, `curve` is
 #'     `"linear"`.}
 #'   \item{`"volatile"`}{Stable but volatile: no trend, curve or episode,
-#'     but the omnibus, the residual or the band is significant. The share
+#'     but the omnibus, the residual or the band is significant. A unit
+#'     whose trend or curve carries less than `contrast_share` (default a
+#'     quarter) of the omnibus statistic, beside a significant residual, is
+#'     also volatile: the contrasts then pick up small accidental tilts in a
+#'     series that mostly moves up and down. The share
 #'     moves more from period to period than chance allows, with no
 #'     direction. Events that come in bunches (several reports of one
 #'     incident, repeat victims) can also produce this.}
@@ -120,10 +124,12 @@
 #' }
 #' Each part is read at `alpha`, uncorrected. Under a correction, only units
 #' whose adjusted omnibus p-value is at most `alpha` are classified; other
-#' units are `"stable"`. In simulations under Vancouver's totals, the episode
-#' rule found a planted single-year tripling at the right period in 68 per
-#' cent of units with 200 events and 90 per cent with 500, and called 3.3
-#' per cent of planted trends, steps, peaks and dips episodes. The classes
+#' units are `"stable"`. In simulations under Vancouver's burglary totals,
+#' a planted single-year tripling was an episode at the right period in 58
+#' per cent of units with 200 events and 86 per cent with 500; 1.8 per cent
+#' of other planted shapes were called episodes; peaks and dips in the
+#' middle of the series were classed correctly in 83 to 96 per cent of units
+#' with 500 events, and alternating series were volatile in 99 per cent. The classes
 #' are read from several uncorrected tests, so some units with a constant
 #' share (about 15 per cent at `alpha = 0.05` in those simulations) get a
 #' class other than `"stable"`.
@@ -155,6 +161,10 @@
 #'   the period of the largest standardized residual for a unit with a
 #'   significant band to be called an episode. Default 0.6. `NULL` turns
 #'   the step off.
+#' @param contrast_share Smallest share of the omnibus statistic that the
+#'   linear and quadratic contrasts together must carry, when the residual
+#'   is significant, for a unit to be classed by its trend or curve rather
+#'   than as volatile. Default 0.25. `NULL` turns the step off.
 #' @param R Monte Carlo draws per distinct unit total. Default 9999.
 #' @param R_max Most draws per unit total when refining p-values at the
 #'   Monte Carlo floor under a correction. Default 1e7.
@@ -197,7 +207,7 @@ sppt_series <- function(data, group_col = "group", count_col,
                          correction = "none",
                          route = c("auto", "exact", "monte_carlo"),
                          asymptotic = c(contrast = 50, omnibus = 500),
-                         episode_share = 0.6,
+                         episode_share = 0.6, contrast_share = 0.25,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
                          seed = NULL, prefix = NULL, verbose = TRUE) {
   pvalue_type <- match.arg(pvalue_type)
@@ -225,6 +235,11 @@ sppt_series <- function(data, group_col = "group", count_col,
   if (!is.numeric(R_max) || length(R_max) != 1L || is.na(R_max) || R_max < R)
     stop("`R_max` must be a single number at least `R`.", call. = FALSE)
   asym <- omnibus_asymptotic(asymptotic)
+  if (!is.null(contrast_share) &&
+      (!is.numeric(contrast_share) || length(contrast_share) != 1L ||
+       is.na(contrast_share) || contrast_share < 0 || contrast_share >= 1))
+    stop("`contrast_share` must be NULL or a single number in [0, 1).",
+         call. = FALSE)
   if (!is.null(episode_share) &&
       (!is.numeric(episode_share) || length(episode_share) != 1L ||
        is.na(episode_share) || episode_share <= 0 || episode_share > 1))
@@ -261,7 +276,7 @@ sppt_series <- function(data, group_col = "group", count_col,
   res <- omnibus_core(C, Nt, alpha = alpha, p_type = p_type,
                       correction = correction, route = route,
                       asymptotic = asym, episode_share = episode_share,
-                      max_support = max_support, R = R,
+                      contrast_share = contrast_share, max_support = max_support, R = R,
                       R_max = R_max, verbose = verbose)
 
   tab <- res$table
@@ -496,7 +511,7 @@ omnibus_refine <- function(n, Nt, Qobs, pe, pm, Rused, at_floor, p_target,
 omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                          correction = "none", route = "auto",
                          asymptotic = c(contrast = 50, omnibus = 500),
-                         episode_share = 0.6,
+                         episode_share = 0.6, contrast_share = 0.25,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
                          verbose = FALSE) {
   T_ <- ncol(C); N <- sum(Nt); q <- Nt / N
@@ -623,17 +638,43 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                     quad_sig = tested & T_ >= 3 & sig("p_quadratic"),
                     lin_dir = sign(tab$z_linear), T_ = T_,
                     turn_ok = function(i, k, peak) {
+                      # z-tests of the fitted curve at the turn against the
+                      # first and last periods; Z1 and Z2 are uncorrelated
+                      # with unit variance under the null
                       want <- ifelse(peak, 1, -1)
+                      zt <- function(e) {
+                        d1 <- B[k, 1L] - B[e, 1L]; d2 <- B[k, 2L] - B[e, 2L]
+                        (tab$z_linear[i] * d1 + tab$z_quadratic[i] * d2) /
+                          sqrt(d1^2 + d2^2)
+                      }
+                      zc <- stats::qnorm(1 - alpha / 2)
+                      fit_ok <- want * zt(1L) >= zc & want * zt(T_) >= zc
+                      # the data at both ends must point the same way
+                      sk <- C[cbind(i, k)] / Nt[k]
+                      dir_ok <- want * (sk - C[i, 1] / Nt[1]) > 0 &
+                        want * (sk - C[i, T_] / Nt[T_]) > 0
+                      # or the data show the turn significantly on both sides
                       d1 <- pair_share_dir(C[i, 1], C[cbind(i, k)],
                                            rep(Nt[1], length(i)), Nt[k],
                                            p_type, alpha)
                       dT <- pair_share_dir(C[i, T_], C[cbind(i, k)],
                                            rep(Nt[T_], length(i)), Nt[k],
                                            p_type, alpha)
-                      d1 == want & dT == want
-                    })
+                      (fit_ok & dir_ok) | (d1 == want & dT == want)
+                    },
+                    turn_at = function(i, peak)
+                      turn_from_data(sweep(C, 2L, q, "/") /
+                                       pmax(rowSums(C), 1), i, peak))
   curve <- rep(NA_character_, U); turning <- rep(NA_integer_, U)
   has <- tested & !is.na(sh$class)
+  # A trend or curve that carries little of Q beside a significant residual
+  # is read as volatility
+  if (!is.null(contrast_share) && T_ >= 4) {
+    weak <- has & sig("p_residual") &
+      (tab$z_linear^2 + tab$z_quadratic^2) / pmax(tab$Q, 1e-300) <
+      contrast_share
+    has <- has & !weak
+  }
   cat_[has] <- sh$class[has]
   curve[has] <- sh$curve[has]; turning[has] <- sh$turning[has]
   # Episode: the omnibus and the band significant, and one period carrying
@@ -664,7 +705,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
        info = list(totals = Nt, q = q, basis = B, alpha = alpha,
                    p_type = p_type, correction = correction, route = route,
                    asymptotic = asymptotic, episode_share = episode_share,
-                   max_support = max_support, R = R,
+                   contrast_share = contrast_share, max_support = max_support, R = R,
                    R_max = R_max, changed = sum(changed),
                    contrast_normal = sum(contrast_asym & tested),
                    refined_totals = refine$refined,
