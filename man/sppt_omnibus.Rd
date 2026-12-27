@@ -9,10 +9,13 @@ sppt_omnibus(
   group_col = "group",
   count_col,
   alpha = 0.05,
-  pvalue_type = c("mid", "exact"),
+  pvalue_type = c("auto", "mid", "exact"),
+  correction = "none",
   route = c("auto", "exact", "monte_carlo"),
+  asymptotic = c(contrast = 50, omnibus = 500),
   max_support = 2e+05,
   R = 9999L,
+  R_max = 1e+07,
   seed = NULL,
   prefix = NULL,
   verbose = TRUE
@@ -28,16 +31,29 @@ order.}
 
 \item{alpha}{Significance level for the classification. Default 0.05.}
 
-\item{pvalue_type}{\code{"mid"} (default) or \code{"exact"}: the p-values used for
-the classification. Both are returned.}
+\item{pvalue_type}{\code{"auto"} (default), \code{"mid"} or \code{"exact"}: the p-values
+used for the classification and the correction. \code{"auto"} uses mid-p
+values without a correction and exact p-values with one.}
+
+\item{correction}{Multiple testing correction of the omnibus p-values: a
+method of \code{\link[stats:p.adjust]{stats::p.adjust()}} (\code{"BY"}, \code{"BH"}, \code{"bonferroni"},
+\code{"holm"}, \code{"hochberg"}, \code{"hommel"}) or \code{"none"} (default).}
 
 \item{route}{\code{"auto"} (default), \code{"exact"} or \code{"monte_carlo"}. See
 Details.}
+
+\item{asymptotic}{Unit totals from which \code{route = "auto"} uses the normal
+distribution for the contrasts and the chi-square for the omnibus and
+the residual: a vector \code{c(contrast = 50, omnibus = 500)} (default).
+\code{NULL} or \code{FALSE} turns the asymptotic p-values off.}
 
 \item{max_support}{Largest null support enumerated exactly under
 \code{route = "auto"}. Default 2e5.}
 
 \item{R}{Monte Carlo draws per distinct unit total. Default 9999.}
+
+\item{R_max}{Most draws per unit total when refining p-values at the
+Monte Carlo floor under a correction. Default 1e7.}
 
 \item{seed}{Optional random seed for the Monte Carlo route.}
 
@@ -48,15 +64,16 @@ from \code{count_col}, for example \code{"BNER_"}.}
 }
 \value{
 The input with, for each unit (columns prefixed): \code{n} (events
-over the series), \code{route}, \code{Q}, \code{z_linear}, \code{z_quadratic},
+over the series), \code{route} (of the omnibus p-value: \code{"exact"},
+\code{"monte_carlo"} or \code{"chisq"}), \code{Q}, \code{z_linear}, \code{z_quadratic},
 \code{max_resid}, \code{max_period}, exact and mid p-values for the omnibus,
 linear, quadratic, residual and maximum statistics (\code{p_omnibus},
-\code{p_omnibus_mid}, ...), the simultaneous band critical value
-\code{band_crit} (the 1 - \code{alpha} quantile of \eqn{M} under the null),
-\code{category} and \code{episode_period}. Attributes: \code{"omnibus"} with the
-study-area totals, \eqn{q}, the contrast scores and the settings, and
-\code{"std_residuals"}, the units-by-periods matrix of standardized
-residuals.
+\code{p_omnibus_mid}, ...), \code{p_omnibus_adj} (with a correction only), the
+simultaneous band critical value \code{band_crit} (the 1 - \code{alpha} quantile
+of \eqn{M} under the null), \code{category} and \code{episode_period}.
+Attributes: \code{"omnibus"} with the study-area totals, \eqn{q}, the
+contrast scores and the settings, and \code{"std_residuals"}, the
+units-by-periods matrix of standardized residuals.
 }
 \description{
 Tests, for each unit, whether its share of the study area's events stayed
@@ -87,22 +104,58 @@ are orthonormal polynomials in period under the weights \eqn{q_t}
 null whatever the study-area totals do. The linear contrast is the
 Cochran-Armitage trend test of the 2 x T table. A fifth statistic, the
 largest absolute standardized residual of any one period, \eqn{M}, gives
-the simultaneous band for plotting a unit's series.
+the simultaneous band for plotting a unit's series
+(\code{\link[=plot.sppt_omnibus]{plot.sppt_omnibus()}}).
+
+\strong{Reported test.} The omnibus p-value (\code{p_omnibus}) is the test of
+whether the unit's share changed at all. The linear contrast is the test
+of a trend: it concentrates the evidence for a gradual change on one
+degree of freedom, so it can be significant when the omnibus is not.
+The band describes; it is not a second test of the unit.
 
 \strong{p-values.} Linear and quadratic contrasts are two-sided (by
 \eqn{|Z|}); \eqn{Q}, the residual and \eqn{M} are upper-tailed. The exact
 p-value is the null probability of a statistic at least as large as
 observed; the mid-p value counts arrangements with the same value of the
-statistic as observed at half weight (Lancaster 1961). Units with the
-same total share one null distribution, which is computed once.
+statistic as observed at half weight (Lancaster 1961). With
+\code{pvalue_type = "auto"} (default), mid-p values are used without a
+multiple testing correction and exact p-values with one, as in \code{\link[=sppt]{sppt()}}.
+Both are returned. Units with the same total share one null
+distribution, which is computed once.
 
 \strong{Routes.} With \code{route = "auto"} (default) the null is enumerated
 exactly when its support, at most \eqn{\binom{n_i + T - 1}{T - 1}}
-arrangements, has no more than \code{max_support} points, and simulated by
-\code{R} multivariate hypergeometric draws above that, with the bounded
-Monte Carlo p-value \eqn{(1 + r)/(R + 1)} for both p-value types. The
-route each unit took is recorded. With few periods every unit is
-enumerated; with 23 periods exact enumeration reaches totals of about 5.
+arrangements, has no more than \code{max_support} points. With few periods
+every unit is enumerated; with 23 periods exact enumeration reaches
+totals of about 5. Above that, the null is simulated by \code{R} multivariate
+hypergeometric draws, with the bounded Monte Carlo p-values
+\eqn{(1 + r_{\ge})/(R + 1)} (exact) and
+\eqn{(0.5 + r_{>} + 0.5 r_{=})/(R + 1)} (mid), where \eqn{r_{\ge}},
+\eqn{r_{>}} and \eqn{r_{=}} count the draws with a statistic at least
+as large as, larger than and equal to the observed one. In busy units,
+where the asymptotic distributions hold, they replace the simulation for
+p-values: the normal distribution for the two contrasts from a total of
+\code{asymptotic["contrast"]} events (default 50), and the chi-square
+distribution for the omnibus (\eqn{T - 1} df) and the residual
+(\eqn{T - 3} df) from \code{asymptotic["omnibus"]} (default 500), without a
+correction only. The simultaneous band has no usable asymptotic form at
+these totals and is always simulated. The defaults come from size
+checks under the totals of Vancouver, where the chi-square is liberal
+below a few hundred events when the totals decline steeply over the
+series, and the normal holds from small totals. \code{route = "exact"} or
+\code{"monte_carlo"} forces one route for every unit and statistic. The
+route of each unit's omnibus p-value is recorded.
+
+\strong{Multiple testing.} No correction is applied by default. \code{correction}
+applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}} to the omnibus p-values of the
+tested units, in \code{p_omnibus_adj}. Under a correction, the Monte Carlo
+floor \eqn{1/(R + 1)} can stop units from passing the smallest threshold
+of the procedure (\eqn{\alpha/m} for \code{"BH"}, \eqn{\alpha/(m H_m)} for
+\code{"BY"}, with \eqn{m} tests). Units at the floor are therefore simulated
+again, with ten times as many draws at each step, until they leave the
+floor or the floor is below that threshold (at most \code{R_max} draws).
+The chi-square is not used under a correction, because its relative
+error is largest in the far tail.
 
 \strong{Classification} (provisional). In order: a significant linear contrast
 gives \code{"increasing"} or \code{"decreasing"} (the unit's share rising or
@@ -110,8 +163,11 @@ falling); otherwise a significant quadratic contrast gives \code{"peak"} or
 \code{"dip"}; otherwise a significant residual gives \code{"episode"}, with the
 period whose standardized residual, after the linear and quadratic parts
 are removed, is largest in \code{episode_period}; otherwise a significant
-omnibus gives \code{"irregular"}; otherwise \code{"stable"}. Units with no events
-over the series are \code{"no events"} and are not tested.
+omnibus gives \code{"irregular"}; otherwise \code{"stable"}. Under a correction,
+only units whose adjusted omnibus p-value is at most \code{alpha} are
+classified, and the parts are read at \code{alpha} within them; other units
+are \code{"stable"}. Units with no events over the series are \code{"no events"}
+and are not tested.
 
 \strong{Scope.} The test is on shares: a change shared proportionally by the
 whole study area leaves every share unchanged and is not detected. The
@@ -122,7 +178,8 @@ study area's totals by period are returned with the result.
 # example quick; keep the default R for real analyses)
 o <- sppt_omnibus(vancouver_ct, group_col = "id",
                   count_col = paste0("BNER", 2016:2025), R = 999, seed = 1)
-head(o[, c("id", "BNER_n", "BNER_category", "BNER_p_linear_mid")])
+head(o[, c("id", "BNER_n", "BNER_category", "BNER_p_omnibus_mid")])
+plot(o, max_units = 4)
 }
 \references{
 Andresen, M.A. (2027). Properties of the spatial point pattern test:

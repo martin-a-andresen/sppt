@@ -53,7 +53,15 @@ confidence tiers have been removed.
   period (a multivariate hypergeometric null on shares), with the omnibus
   statistic partitioned into linear, quadratic and residual parts and a
   largest-residual statistic for simultaneous bands. With two periods it
-  reproduces the permutation p-values of `sppt()`.
+  reproduces the permutation p-values of `sppt()`. The omnibus p-value is
+  the reported test of change and the linear contrast the test of a trend.
+  Busy units use the normal distribution for the contrasts (totals of 50
+  or more) and the chi-square for the omnibus and residual (500 or more,
+  without a correction); the band is always exact or simulated. Monte
+  Carlo mid-p values count ties at half weight. `correction` adjusts the
+  omnibus p-values and, under a correction, re-simulates units at the
+  Monte Carlo floor until the floor is below the procedure's smallest
+  threshold. `plot()` draws units' series with the simultaneous band.
 
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation

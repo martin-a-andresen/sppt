@@ -104,3 +104,90 @@ test_that("planted trends, episodes and stable units", {
   expect_equal(o$x_max_period[2], "x2015")
   expect_lte(o$x_p_residual_mid[2], 0.05)
 })
+
+test_that("Monte Carlo mid-p counts ties at half weight", {
+  ct <- sf::st_drop_geometry(vancouver_ct)
+  yrs <- paste0("BNER", 2003:2025)
+  C <- as.matrix(ct[, yrs]); Nt <- colSums(C)
+  i <- which(rowSums(C) > 30 & rowSums(C) < 200)[1]; nn <- sum(C[i, ])
+  set.seed(5); Qd <- omnibus_Q(omnibus_draws(nn, Nt, 999L), nn, Nt)
+  Qo <- omnibus_Q(C[i, , drop = FALSE], nn, Nt)
+  set.seed(5)
+  r <- omnibus_core(C[i, , drop = FALSE], Nt, route = "monte_carlo", R = 999L)
+  expect_equal(r$table$p_omnibus, (1 + sum(Qd >= Qo)) / 1000)
+  expect_equal(r$table$p_omnibus_mid,
+               (0.5 + sum(Qd > Qo) + 0.5 * sum(Qd == Qo)) / 1000)
+  expect_lt(r$table$p_omnibus_mid, r$table$p_omnibus)
+})
+
+test_that("asymptotic routes replace Monte Carlo above the cutoffs only", {
+  ct <- sf::st_drop_geometry(vancouver_ct)
+  yrs <- paste0("BNER", 2003:2025)
+  o <- as.data.frame(sppt_omnibus(ct, "id", yrs, R = 199, seed = 1,
+                                  verbose = FALSE))
+  big <- o$BNER_n >= 500
+  expect_true(all(o$BNER_route[big] == "chisq"))
+  expect_true(all(o$BNER_route[!big] %in% c("exact", "monte_carlo")))
+  expect_equal(o$BNER_p_omnibus[big],
+               pchisq(o$BNER_Q[big], 22, lower.tail = FALSE))
+  expect_equal(o$BNER_p_residual[big],
+               pchisq(o$BNER_Q[big] - o$BNER_z_linear[big]^2 -
+                        o$BNER_z_quadratic[big]^2, 20, lower.tail = FALSE))
+  mid <- o$BNER_n >= 50 & o$BNER_route == "monte_carlo"
+  expect_equal(o$BNER_p_linear[mid], 2 * pnorm(-abs(o$BNER_z_linear[mid])))
+  # off, and never under a correction
+  o2 <- as.data.frame(sppt_omnibus(ct, "id", yrs, R = 199, seed = 1,
+                                   asymptotic = FALSE, verbose = FALSE))
+  expect_false(any(o2$BNER_route == "chisq"))
+  o3 <- suppressWarnings(suppressMessages(
+    sppt_omnibus(ct, "id", yrs, R = 199, R_max = 199, seed = 1,
+                 correction = "BH", verbose = FALSE)))
+  expect_false(any(as.data.frame(o3)$BNER_route == "chisq"))
+  expect_error(sppt_omnibus(ct, "id", yrs, asymptotic = c(a = 1, b = 2),
+                            verbose = FALSE), "names")
+})
+
+test_that("a correction refines the floor, adjusts and gates the classes", {
+  set.seed(3)
+  Nt_true <- c(400, 380, 350, 300, 280, 250, 220, 200, 180, 150)
+  U <- 300
+  C <- t(sapply(seq_len(U), function(i) rmultinom(1, 20, Nt_true)))
+  C[1, ] <- c(0, 0, 0, 1, 2, 4, 8, 12, 15, 18)        # strong rise
+  d <- data.frame(id = seq_len(U), C)
+  names(d)[-1] <- paste0("Y", 1:10)
+  cnt <- paste0("Y", 1:10)
+  o <- suppressMessages(sppt_omnibus(d, "id", cnt, R = 99, seed = 2,
+                                     correction = "BY", verbose = FALSE))
+  t1 <- as.data.frame(o)
+  thr <- 0.05 / (U * sum(1 / seq_len(U)))
+  expect_true("Y_p_omnibus_adj" %in% names(t1))
+  expect_lte(t1$Y_p_omnibus[1], thr)                  # below the BY threshold
+  expect_equal(t1$Y_p_omnibus_adj,
+               p.adjust(t1$Y_p_omnibus, "BY"))          # exact p under "auto"
+  expect_true(t1$Y_category[1] %in% c("increasing", "irregular"))
+  ch <- t1$Y_p_omnibus_adj <= 0.05
+  expect_true(all(t1$Y_category[!ch] == "stable"))
+  expect_true(attr(o, "omnibus")$refined_totals >= 1)
+  # capped refinement warns
+  expect_warning(suppressMessages(
+    sppt_omnibus(d, "id", cnt, R = 99, R_max = 999, seed = 2,
+                 correction = "BY", verbose = FALSE)), "floor")
+  expect_warning(suppressMessages(
+    sppt_omnibus(d, "id", cnt, R = 99, seed = 2, correction = "BH",
+                 pvalue_type = "mid", verbose = FALSE)), "Mid-p")
+  expect_error(sppt_omnibus(d, "id", cnt, correction = "fdr",
+                            verbose = FALSE), "correction")
+})
+
+test_that("plot draws named or flagged units with the band", {
+  o <- sppt_omnibus(vancouver_ct, "id", paste0("BNER", 2016:2025), R = 199,
+                    seed = 1, verbose = FALSE)
+  pdf(NULL); on.exit(dev.off())
+  g <- plot(o, units = o$id[1:2])
+  expect_s3_class(g, "ggplot")
+  d <- g$data
+  expect_equal(nrow(d), 20)
+  expect_true(all(d$lower <= d$expected & d$expected <= d$upper))
+  expect_warning(plot(o, max_units = 2), "first 2")
+  expect_error(plot(o, units = "no such unit"), "not found")
+})
