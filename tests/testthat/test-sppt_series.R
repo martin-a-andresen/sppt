@@ -276,8 +276,11 @@ test_that("Jenks classes of the first period match sppt_longitudinal()", {
   expect_equal(as.character(o$BNER_baseline_interval),
                as.character(d$BNER_baseline_interval))
   jt <- attr(o, "series")$class_by_jenks
-  expect_equal(sum(jt[, c("stable", "increasing", "decreasing", "peak", "dip",
-                          "episode", "volatile", "no_events")]), nrow(o))
+  cols <- setdiff(names(jt), c("baseline_interval", "Min_Count", "Max_Count"))
+  expect_equal(sum(jt[, cols]), nrow(o))
+  expect_equal(sum(jt$linear_increasing + jt$flattening_increasing +
+                     jt$steepening_increasing),
+               sum(o$BNER_category == "increasing"))
   expect_error(sppt_series(vancouver_ct, "id", yrs, jenks = 1,
                            verbose = FALSE), "jenks")
 })

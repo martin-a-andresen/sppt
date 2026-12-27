@@ -59,3 +59,75 @@ pair_share_dir <- function(xa, xb, Na, Nb, type, alpha, test = "shares") {
     if (!is.na(p) && p <= alpha) sign(xb[i] - nl$E) else 0
   }, numeric(1))
 }
+
+# Counts of units by Jenks class of the first period and by class, with the
+# trends split by curve. cls: class per unit; crv: curve per unit; bi: the
+# baseline_interval factor; x1: first-period counts; episodes: include the
+# episode column.
+class_by_jenks <- function(cls, crv, bi, x1, episodes = TRUE) {
+  keep <- !is.na(bi)
+  cnt <- function(sel) as.vector(tapply(sel[keep], bi[keep], sum))
+  is <- function(k, c = NULL) cls == k & (if (is.null(c)) TRUE else
+    (!is.na(crv) & crv == c))
+  out <- data.frame(
+    baseline_interval = levels(bi),
+    Min_Count = as.vector(tapply(x1[keep], bi[keep], min)),
+    Max_Count = as.vector(tapply(x1[keep], bi[keep], max)),
+    stable = cnt(is("stable")),
+    linear_increasing = cnt(is("increasing", "linear")),
+    linear_decreasing = cnt(is("decreasing", "linear")),
+    flattening_increasing = cnt(is("increasing", "flattening")),
+    flattening_decreasing = cnt(is("decreasing", "flattening")),
+    steepening_increasing = cnt(is("increasing", "steepening")),
+    steepening_decreasing = cnt(is("decreasing", "steepening")),
+    peak = cnt(is("peak")), dip = cnt(is("dip")),
+    episode = cnt(is("episode")), volatile = cnt(is("volatile")),
+    no_events = cnt(is("no events")), stringsAsFactors = FALSE)
+  if (!episodes) out$episode <- NULL
+  out <- out[!is.na(out$Min_Count), , drop = FALSE]
+  out[is.na(out)] <- 0L
+  rownames(out) <- NULL
+  out
+}
+
+# Lines of the class-by-Jenks table with a two-row header: groups (linear,
+# quadratic flattening, steepening and turning) over increasing and
+# decreasing, or peak and dip.
+class_by_jenks_lines <- function(jt) {
+  w <- 5L
+  iw <- max(8L, nchar(jt$baseline_interval))
+  num <- function(v) formatC(as.integer(v), width = w)
+  grp <- list(c("stable", "", "stable"),
+              c("linear_increasing", "Linear", "incr"),
+              c("linear_decreasing", "", "decr"),
+              c("flattening_increasing", "Quad, flat", "incr"),
+              c("flattening_decreasing", "", "decr"),
+              c("steepening_increasing", "Quad, steep", "incr"),
+              c("steepening_decreasing", "", "decr"),
+              c("peak", "Quad, turn", "peak"), c("dip", "", "dip"),
+              c("episode", "", "epis"), c("volatile", "", "volat"),
+              c("no_events", "", "none"))
+  grp <- Filter(function(g) g[1] %in% names(jt), grp)
+  top <- formatC("", width = iw, flag = "-")
+  sub <- formatC("interval", width = iw, flag = "-")
+  i <- 1L
+  while (i <= length(grp)) {
+    g <- grp[[i]]
+    if (nzchar(g[2])) {                     # a pair under one group label
+      top <- paste0(top, " ", formatC(g[2], width = 2L * w + 1L, flag = "-"))
+      sub <- paste0(sub, " ", formatC(g[3], width = w), " ",
+                    formatC(grp[[i + 1L]][3], width = w))
+      i <- i + 2L
+    } else {
+      top <- paste0(top, " ", formatC("", width = w))
+      sub <- paste0(sub, " ", formatC(g[3], width = w))
+      i <- i + 1L
+    }
+  }
+  rows <- vapply(seq_len(nrow(jt)), function(r) {
+    paste0(formatC(jt$baseline_interval[r], width = iw, flag = "-"),
+           paste0(" ", vapply(grp, function(g) num(jt[[g[1]]][r]),
+                              character(1)), collapse = ""))
+  }, character(1))
+  c(top, sub, rows)
+}

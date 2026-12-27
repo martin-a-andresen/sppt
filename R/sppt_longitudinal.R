@@ -1557,6 +1557,18 @@ summary.sppt_long_result <- function(object, ...) {
   }
   sp <- if (isTRUE(meta$calculate_pvalues)) shape_text("Shape_p")
   if (!is.null(sp)) cat(field_lines("Shape_p", sp))
+  shape_jt <- NULL
+  if (!is.null(sp) && !is.null(object[[col("baseline_interval")]])) {
+    df_s <- if (inherits(object, "sf")) sf::st_drop_geometry(object) else
+      as.data.frame(object)
+    shape_jt <- class_by_jenks(df_s[[col("Shape_p")]], df_s[[col("Curve_p")]],
+                               df_s[[col("baseline_interval")]],
+                               df_s[[cc[1]]], episodes = FALSE)
+    cat(rule_line("-"))
+    cat(sprintf("  Shape_p by Jenks class of %s\n", cc[1]))
+    for (ln in class_by_jenks_lines(shape_jt)) cat("  ", ln, "\n", sep = "")
+    cat(rule_line("-"))
+  }
   if (!is.null(trend_p)) cat(field_lines("Trend_p codes", tab_text(trend_p)))
   if (!is.null(trend_env)) cat(field_lines("Trend codes", tab_text(trend_env)))
   cat(field_lines("", "see ?sppt_longitudinal for the trend codes"))
@@ -1567,7 +1579,8 @@ summary.sppt_long_result <- function(object, ...) {
                                   rbind(all = env_all, robust = env_rob),
                                 pvalue = if (!is.null(p_all))
                                   rbind(all = p_all, robust = p_rob)),
-                 trend = list(envelope = trend_env, pvalue = trend_p)))
+                 trend = list(envelope = trend_env, pvalue = trend_p),
+                 shape_by_jenks = shape_jt))
 }
 
 #' @rdname summary.sppt_long_result

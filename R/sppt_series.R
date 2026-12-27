@@ -308,18 +308,9 @@ sppt_series <- function(data, group_col = "group", count_col,
   tab[[paste0(prefix, "jenks_max")]]   <- brks[lvl + 1L]
   tab[[paste0(prefix, "baseline_interval")]] <-
     factor(lvl, levels = seq_len(length(brks) - 1L), labels = labs)
-  cls_lev <- c("stable", "increasing", "decreasing", "peak", "dip",
-               "episode", "volatile", "no events")
-  bi <- tab[[paste0(prefix, "baseline_interval")]]
-  jt <- as.data.frame.matrix(table(bi, factor(tab[[paste0(prefix, "category")]],
-                                               cls_lev)))
-  jt <- data.frame(baseline_interval = rownames(jt),
-                   Min_Count = as.vector(tapply(x1, bi, min)),
-                   Max_Count = as.vector(tapply(x1, bi, max)),
-                   jt, check.names = FALSE, row.names = NULL)
-  jt <- jt[!is.na(jt$Min_Count), , drop = FALSE]
-  names(jt)[names(jt) == "no events"] <- "no_events"
-  rownames(jt) <- NULL
+  jt <- class_by_jenks(tab[[paste0(prefix, "category")]],
+                       tab[[paste0(prefix, "curve")]],
+                       tab[[paste0(prefix, "baseline_interval")]], x1)
 
   out <- data
   for (nm in names(tab)) out[[nm]] <- tab[[nm]]
@@ -801,11 +792,7 @@ print.sppt_series <- function(x, ...) {
     wl(strrep("-", W))
     wl(sprintf("Classes by Jenks class of %s (k = %d)", info$periods[1],
                info$jenks_k))
-    show <- jt[, c("baseline_interval", "stable", "increasing", "decreasing",
-                   "peak", "dip", "episode", "volatile", "no_events")]
-    names(show) <- c("interval", "stable", "incr", "decr", "peak", "dip",
-                     "episode", "volat", "none")
-    print(show, row.names = FALSE)
+    for (ln in class_by_jenks_lines(jt)) wl(ln)
   }
   wl(strrep("-", W))
   note <- if (info$correction == "none")

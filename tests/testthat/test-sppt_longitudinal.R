@@ -283,3 +283,21 @@ test_that("Shape reads the turning point and keeps Trend unchanged", {
   expect_true(is.na(o[[grep("Turning_p$", names(o), value = TRUE)]][2]))
   expect_true(grep("Trend_p$", names(o), value = TRUE) %in% names(o))
 })
+
+test_that("summary gives Shape_p by Jenks class, split by curve", {
+  yrs <- paste0("BNER", 2016:2025)
+  l <- suppressWarnings(sppt_longitudinal(vancouver_ct, group_col = "id",
+                                          count_col = yrs,
+                                          trend_type = "quadratic",
+                                          create_maps = FALSE,
+                                          create_time_plot = FALSE,
+                                          verbose = FALSE))
+  s <- NULL
+  out <- capture.output(s <- summary(l))
+  jt <- s$shape_by_jenks
+  expect_true(is.data.frame(jt))
+  cols <- setdiff(names(jt), c("baseline_interval", "Min_Count", "Max_Count"))
+  expect_equal(sum(jt[, cols]), nrow(l))
+  expect_false("episode" %in% names(jt))
+  expect_true(any(grepl("Quad, flat", out)))
+})
