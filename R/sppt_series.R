@@ -161,6 +161,13 @@
 #' @param R Monte Carlo draws per distinct unit total. Default 9999.
 #' @param R_max Most draws per unit total when refining p-values at the
 #'   Monte Carlo floor under a correction. Default 1e7.
+#' @param jenks `"optimal"` (default) to choose the number of Jenks classes
+#'   of the first period's count by the goodness of variance fit (GVF)
+#'   stopping rule, or an integer of at least 2 to fix it, as in
+#'   [sppt_longitudinal()].
+#' @param jenks_gvf_threshold Numeric in (0, 1). With `jenks = "optimal"`,
+#'   classes are added until the GVF improves by less than this. Default
+#'   0.05.
 #' @param seed Optional random seed for the Monte Carlo route.
 #' @param prefix Prefix for the output columns. `NULL` (default) derives it
 #'   from `count_col`, for example `"BNER_"`.
@@ -173,8 +180,11 @@
 #'   linear, quadratic, residual and maximum statistics (`p_omnibus`,
 #'   `p_omnibus_mid`, ...), `p_omnibus_adj` (with a correction only), the
 #'   simultaneous band critical value `band_crit` (the 1 - `alpha` quantile
-#'   of \eqn{M} under the null), `category`, `curve`, `turning_period` and
-#'   `episode_period`.
+#'   of \eqn{M} under the null), `category`, `curve`, `turning_period`,
+#'   `episode_period`, and the Jenks class of the first period's count
+#'   (`jenks_level`, `jenks_min`, `jenks_max`, `baseline_interval`), as in
+#'   [sppt_longitudinal()]. The table of classes by Jenks class is in the
+#'   `"series"` attribute (`class_by_jenks`) and is printed.
 #'   Attributes: `"series"` with the study-area totals, \eqn{q}, the
 #'   contrast scores and the settings, and `"std_residuals"`, the
 #'   units-by-periods matrix of standardized residuals.
@@ -202,6 +212,7 @@ sppt_series <- function(data, group_col = "group", count_col,
                          asymptotic = c(contrast = 50, omnibus = 500),
                          episode_share = 0.6,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
+                         jenks = "optimal", jenks_gvf_threshold = 0.05,
                          seed = NULL, prefix = NULL, verbose = TRUE) {
   pvalue_type <- match.arg(pvalue_type)
   route       <- match.arg(route)
@@ -223,6 +234,13 @@ sppt_series <- function(data, group_col = "group", count_col,
       !correction %in% valid_corrections)
     stop("`correction` must be one of: ",
          paste(valid_corrections, collapse = ", "), ".", call. = FALSE)
+  if (!identical(jenks, "optimal") &&
+      !(is.numeric(jenks) && length(jenks) == 1L && jenks >= 2 &&
+        jenks == round(jenks)))
+    stop("`jenks` must be \"optimal\" or an integer >= 2.", call. = FALSE)
+  if (!is.numeric(jenks_gvf_threshold) || jenks_gvf_threshold <= 0 ||
+      jenks_gvf_threshold >= 1)
+    stop("`jenks_gvf_threshold` must be numeric in (0, 1).", call. = FALSE)
   R <- as.integer(R)
   if (is.na(R) || R < 99L) stop("`R` must be at least 99.", call. = FALSE)
   if (!is.numeric(R_max) || length(R_max) != 1L || is.na(R_max) || R_max < R)
@@ -275,6 +293,34 @@ sppt_series <- function(data, group_col = "group", count_col,
     count_col[tab[[paste0(prefix, "episode_period")]]]
   tab[[paste0(prefix, "turning_period")]] <-
     count_col[tab[[paste0(prefix, "turning_period")]]]
+  # Jenks classes of the first period's count, as in sppt_longitudinal():
+  # the trajectories start there
+  x1 <- C[, 1L]
+  jk <- if (identical(jenks, "optimal"))
+    compute_jenks_k(x1, k_max = 20, gvf_thresh = jenks_gvf_threshold)
+  else as.integer(jenks)
+  brks <- jenks_breaks(x1, jk)
+  lvl  <- as.integer(cut(x1, breaks = brks, labels = seq_len(length(brks) - 1),
+                         include.lowest = TRUE))
+  labs <- sprintf("[%.0f, %.0f]", brks[-length(brks)], brks[-1])
+  tab[[paste0(prefix, "jenks_level")]] <- lvl
+  tab[[paste0(prefix, "jenks_min")]]   <- brks[lvl]
+  tab[[paste0(prefix, "jenks_max")]]   <- brks[lvl + 1L]
+  tab[[paste0(prefix, "baseline_interval")]] <-
+    factor(lvl, levels = seq_len(length(brks) - 1L), labels = labs)
+  cls_lev <- c("stable", "increasing", "decreasing", "peak", "dip",
+               "episode", "volatile", "no events")
+  bi <- tab[[paste0(prefix, "baseline_interval")]]
+  jt <- as.data.frame.matrix(table(bi, factor(tab[[paste0(prefix, "category")]],
+                                               cls_lev)))
+  jt <- data.frame(baseline_interval = rownames(jt),
+                   Min_Count = as.vector(tapply(x1, bi, min)),
+                   Max_Count = as.vector(tapply(x1, bi, max)),
+                   jt, check.names = FALSE, row.names = NULL)
+  jt <- jt[!is.na(jt$Min_Count), , drop = FALSE]
+  names(jt)[names(jt) == "no events"] <- "no_events"
+  rownames(jt) <- NULL
+
   out <- data
   for (nm in names(tab)) out[[nm]] <- tab[[nm]]
   if (inherits(data, "sf")) out <- sf::st_sf(out)
@@ -284,6 +330,9 @@ sppt_series <- function(data, group_col = "group", count_col,
   info$prefix      <- prefix
   info$group_col   <- group_col
   info$pvalue_type <- pvalue_type
+  info$jenks_k <- jk
+  info$jenks_breaks <- brks
+  info$class_by_jenks <- jt
   attr(out, "series") <- info
   sr <- res$std_residuals
   dimnames(sr) <- list(as.character(df[[group_col]]), count_col)
@@ -747,6 +796,17 @@ print.sppt_series <- function(x, ...) {
   }
   cat(sprintf("  %-20s : %6s  (zero events in every period; not tested)\n",
               "no events", fmt(tb[["no events"]])))
+  jt <- info$class_by_jenks
+  if (!is.null(jt) && nrow(jt)) {
+    wl(strrep("-", W))
+    wl(sprintf("Classes by Jenks class of %s (k = %d)", info$periods[1],
+               info$jenks_k))
+    show <- jt[, c("baseline_interval", "stable", "increasing", "decreasing",
+                   "peak", "dip", "episode", "volatile", "no_events")]
+    names(show) <- c("interval", "stable", "incr", "decr", "peak", "dip",
+                     "episode", "volat", "none")
+    print(show, row.names = FALSE)
+  }
   wl(strrep("-", W))
   note <- if (info$correction == "none")
     "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant quadratic contrast gives a peak or dip when the fitted curve turns inside the series (and, with a significant linear contrast, the turning period differs significantly from both the first and last periods), or a curved increase or decrease when it does not; a significant linear contrast alone gives a linear increase or decrease. Units with none of these but a significant omnibus are stable but volatile: more movement than chance, with no direction. Check the classes against plot(). Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."

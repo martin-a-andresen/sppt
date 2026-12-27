@@ -17,6 +17,8 @@ sppt_series(
   max_support = 2e+05,
   R = 9999L,
   R_max = 1e+07,
+  jenks = "optimal",
+  jenks_gvf_threshold = 0.05,
   seed = NULL,
   prefix = NULL,
   verbose = TRUE
@@ -61,6 +63,15 @@ the step off.}
 \item{R_max}{Most draws per unit total when refining p-values at the
 Monte Carlo floor under a correction. Default 1e7.}
 
+\item{jenks}{\code{"optimal"} (default) to choose the number of Jenks classes
+of the first period's count by the goodness of variance fit (GVF)
+stopping rule, or an integer of at least 2 to fix it, as in
+\code{\link[=sppt_longitudinal]{sppt_longitudinal()}}.}
+
+\item{jenks_gvf_threshold}{Numeric in (0, 1). With \code{jenks = "optimal"},
+classes are added until the GVF improves by less than this. Default
+0.05.}
+
 \item{seed}{Optional random seed for the Monte Carlo route.}
 
 \item{prefix}{Prefix for the output columns. \code{NULL} (default) derives it
@@ -77,8 +88,11 @@ statistic in \code{max_period}), exact and mid p-values for the omnibus,
 linear, quadratic, residual and maximum statistics (\code{p_omnibus},
 \code{p_omnibus_mid}, ...), \code{p_omnibus_adj} (with a correction only), the
 simultaneous band critical value \code{band_crit} (the 1 - \code{alpha} quantile
-of \eqn{M} under the null), \code{category}, \code{curve}, \code{turning_period} and
-\code{episode_period}.
+of \eqn{M} under the null), \code{category}, \code{curve}, \code{turning_period},
+\code{episode_period}, and the Jenks class of the first period's count
+(\code{jenks_level}, \code{jenks_min}, \code{jenks_max}, \code{baseline_interval}), as in
+\code{\link[=sppt_longitudinal]{sppt_longitudinal()}}. The table of classes by Jenks class is in the
+\code{"series"} attribute (\code{class_by_jenks}) and is printed.
 Attributes: \code{"series"} with the study-area totals, \eqn{q}, the
 contrast scores and the settings, and \code{"std_residuals"}, the
 units-by-periods matrix of standardized residuals.

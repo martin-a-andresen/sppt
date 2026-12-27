@@ -498,20 +498,7 @@ sppt_longitudinal <- function(data,
                         jenks_gvf_threshold * 100)
               else "user-specified k"))
 
-  # Breaks on non-zero values, with zero as its own lower bound
-  x_nz <- first_period_counts[!is.na(first_period_counts) &
-                                first_period_counts > 0]
-  jenks_brks <- tryCatch({
-    ji <- suppressWarnings(
-      classInt::classIntervals(x_nz, n = jenks_k, style = "jenks"))
-    c(0, ji$brks)
-  }, error = function(e) {
-    warning("Jenks classification failed; falling back to equal-count ",
-            "breaks. Error: ", conditionMessage(e), call. = FALSE)
-    stats::quantile(first_period_counts,
-                    probs = seq(0, 1, length.out = jenks_k + 1), na.rm = TRUE)
-  })
-  jenks_brks <- unique(jenks_brks)
+  jenks_brks <- jenks_breaks(first_period_counts, jenks_k)
 
   result[[pv("jenks_level")]] <- as.integer(cut(
     result[[count_col[1]]], breaks = jenks_brks,
@@ -1694,4 +1681,21 @@ first_last_lines <- function(fl, rule = TRUE) {
         "no more different than two realisations of one process"
       else "more different than two realisations of one process")))
   if (rule) paste0(out, rule_line("="), "\n") else out
+}
+
+# Jenks breaks of the counts x into k classes: breaks on the non-zero
+# values, with zero as its own lower bound; equal-count breaks if the Jenks
+# classification fails. Shared by sppt_longitudinal() and sppt_series().
+jenks_breaks <- function(x, k) {
+  x_nz <- x[!is.na(x) & x > 0]
+  brks <- tryCatch({
+    ji <- suppressWarnings(
+      classInt::classIntervals(x_nz, n = k, style = "jenks"))
+    c(0, ji$brks)
+  }, error = function(e) {
+    warning("Jenks classification failed; falling back to equal-count ",
+            "breaks. Error: ", conditionMessage(e), call. = FALSE)
+    stats::quantile(x, probs = seq(0, 1, length.out = k + 1), na.rm = TRUE)
+  })
+  unique(brks)
 }

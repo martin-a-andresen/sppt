@@ -260,3 +260,24 @@ test_that("volatile units have no trend, curve or episode", {
   expect_true(is.na(o$y_curve[1]))
   expect_false(any(o$y_category == "irregular"))
 })
+
+test_that("Jenks classes of the first period match sppt_longitudinal()", {
+  yrs <- paste0("BNER", 2016:2025)
+  o <- sppt_series(vancouver_ct, "id", yrs, R = 199, seed = 1,
+                   verbose = FALSE)
+  l <- suppressWarnings(sppt_longitudinal(vancouver_ct, group_col = "id",
+                                          count_col = yrs,
+                                          create_maps = FALSE,
+                                          create_time_plot = FALSE,
+                                          verbose = FALSE))
+  d <- sf::st_drop_geometry(l)
+  expect_equal(attr(o, "series")$jenks_breaks, attr(l, "jenks_breaks"))
+  expect_equal(o$BNER_jenks_level, d$BNER_jenks_level)
+  expect_equal(as.character(o$BNER_baseline_interval),
+               as.character(d$BNER_baseline_interval))
+  jt <- attr(o, "series")$class_by_jenks
+  expect_equal(sum(jt[, c("stable", "increasing", "decreasing", "peak", "dip",
+                          "episode", "volatile", "no_events")]), nrow(o))
+  expect_error(sppt_series(vancouver_ct, "id", yrs, jenks = 1,
+                           verbose = FALSE), "jenks")
+})
