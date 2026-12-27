@@ -48,6 +48,13 @@ confidence tiers have been removed.
 
 ## New features
 
+* New `sppt_omnibus()` (in development): one exact test per unit over all
+  periods of a series, conditional on the unit's total and the totals by
+  period (a multivariate hypergeometric null on shares), with the omnibus
+  statistic partitioned into linear, quadratic and residual parts and a
+  largest-residual statistic for simultaneous bands. With two periods it
+  reproduces the permutation p-values of `sppt()`.
+
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation
   p-values, the sameness test, the degree of similarity, the cluster test
