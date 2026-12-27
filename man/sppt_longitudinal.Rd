@@ -216,13 +216,27 @@ linear direction (1, -1, 0).}
 \code{Linear_bt_sig} is the slope for significant units only.}
 \item{\code{Quad_R2}, \code{Quad_b0}, \code{Quad_bt}, \code{Quad_bt2}, \code{Quad_Sig}}{Quadratic
 fit and the sign of a significant quadratic term (quadratic only).}
+\item{\code{Shape}, \code{Curve}, \code{Turning}}{The shape of the unit's series, from
+the turning point of the fitted quadratic (with \code{trend_type = "quadratic"}). \code{Shape} is \code{"increasing"}, \code{"decreasing"}, \code{"peak"},
+\code{"dip"}, \code{"volatile"} (changed, with no trend or curve), \code{"stable"}
+or \code{"no events"} (zero in every period). With a significant quadratic
+term, a turn at a period strictly inside the series is a peak or dip
+in \code{Turning}; when the linear trend is also significant, that period
+must be significantly above (peak) or below (dip) both the first and
+the last period by the two-period test.
+Other significant curves are increases or decreases
+with \code{Curve} \code{"flattening"} or \code{"steepening"}; a significant linear
+trend alone gives \code{Curve} \code{"linear"}. Unlike \code{Trend}, this classes a
+peak or dip with no overall slope, and a turn anywhere in the series.
+\code{Trend} is unchanged, to reproduce earlier results.}
 \item{\verb{*_p} versions}{The same quantities gated on p-value significance:
 \code{intervals_overlap_p}, \code{max_overlap_proportion_p} (share of the
 \eqn{T - 1} test periods not significantly different from the base),
 \code{prop_sig_p} (share that are), \code{sustained_zero_p}, \code{Trend_p},
 \code{Trend_p_All}, \code{Trend_p_Linear_Sig}, \code{Linear_p_R2}, \code{Linear_p_b0},
 \code{Linear_p_bt}, \code{Linear_p_bt_sig}, \code{Quad_p_R2}, \code{Quad_p_b0},
-\code{Quad_p_bt}, \code{Quad_p_bt2}, \code{Quad_p_Sig}.}
+\code{Quad_p_bt}, \code{Quad_p_bt2}, \code{Quad_p_Sig}, \code{Shape_p}, \code{Curve_p},
+\code{Turning_p}.}
 \item{\code{jenks_level}, \code{jenks_min}, \code{jenks_max}, \code{baseline_interval}}{Jenks
 class of the base-period count, its bounds and label.}
 \item{\code{fl_dir}, \code{fl_cluster}}{First against last period: 1 / -1 for a

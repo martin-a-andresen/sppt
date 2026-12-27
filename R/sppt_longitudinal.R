@@ -160,13 +160,28 @@
 #'     `Linear_bt_sig` is the slope for significant units only.}
 #'   \item{`Quad_R2`, `Quad_b0`, `Quad_bt`, `Quad_bt2`, `Quad_Sig`}{Quadratic
 #'     fit and the sign of a significant quadratic term (quadratic only).}
+#'   \item{`Shape`, `Curve`, `Turning`}{The shape of the unit's series, from
+#'     the turning point of the fitted quadratic (with `trend_type =
+#'     "quadratic"`). `Shape` is `"increasing"`, `"decreasing"`, `"peak"`,
+#'     `"dip"`, `"volatile"` (changed, with no trend or curve), `"stable"`
+#'     or `"no events"` (zero in every period). With a significant quadratic
+#'     term, a turn at a period strictly inside the series is a peak or dip
+#'     in `Turning`; when the linear trend is also significant, that period
+#'     must be significantly above (peak) or below (dip) both the first and
+#'     the last period by the two-period test.
+#'     Other significant curves are increases or decreases
+#'     with `Curve` `"flattening"` or `"steepening"`; a significant linear
+#'     trend alone gives `Curve` `"linear"`. Unlike `Trend`, this classes a
+#'     peak or dip with no overall slope, and a turn anywhere in the series.
+#'     `Trend` is unchanged, to reproduce earlier results.}
 #'   \item{`*_p` versions}{The same quantities gated on p-value significance:
 #'     `intervals_overlap_p`, `max_overlap_proportion_p` (share of the
 #'     \eqn{T - 1} test periods not significantly different from the base),
 #'     `prop_sig_p` (share that are), `sustained_zero_p`, `Trend_p`,
 #'     `Trend_p_All`, `Trend_p_Linear_Sig`, `Linear_p_R2`, `Linear_p_b0`,
 #'     `Linear_p_bt`, `Linear_p_bt_sig`, `Quad_p_R2`, `Quad_p_b0`,
-#'     `Quad_p_bt`, `Quad_p_bt2`, `Quad_p_Sig`.}
+#'     `Quad_p_bt`, `Quad_p_bt2`, `Quad_p_Sig`, `Shape_p`, `Curve_p`,
+#'     `Turning_p`.}
 #'   \item{`jenks_level`, `jenks_min`, `jenks_max`, `baseline_interval`}{Jenks
 #'     class of the base-period count, its bounds and label.}
 #'   \item{`fl_dir`, `fl_cluster`}{First against last period: 1 / -1 for a
@@ -483,20 +498,7 @@ sppt_longitudinal <- function(data,
                         jenks_gvf_threshold * 100)
               else "user-specified k"))
 
-  # Breaks on non-zero values, with zero as its own lower bound
-  x_nz <- first_period_counts[!is.na(first_period_counts) &
-                                first_period_counts > 0]
-  jenks_brks <- tryCatch({
-    ji <- suppressWarnings(
-      classInt::classIntervals(x_nz, n = jenks_k, style = "jenks"))
-    c(0, ji$brks)
-  }, error = function(e) {
-    warning("Jenks classification failed; falling back to equal-count ",
-            "breaks. Error: ", conditionMessage(e), call. = FALSE)
-    stats::quantile(first_period_counts,
-                    probs = seq(0, 1, length.out = jenks_k + 1), na.rm = TRUE)
-  })
-  jenks_brks <- unique(jenks_brks)
+  jenks_brks <- jenks_breaks(first_period_counts, jenks_k)
 
   result[[pv("jenks_level")]] <- as.integer(cut(
     result[[count_col[1]]], breaks = jenks_brks,
@@ -620,8 +622,14 @@ sppt_longitudinal <- function(data,
   if (calculate_ci) {
     say("Calculating trends...\n")
     env <- fit_unit_trends(Y_mat, result[[pv("intervals_overlap")]] == 1,
-                           trend_type, trend_alpha)
+                           trend_type, trend_alpha, C = C_mat,
+                           totals = totals_vec,
+                           test = if (use_percentages) "shares" else "counts",
+                           p_type = p_type, alpha = alpha)
     for (nm in trend_cols) result[[pv(nm)]] <- env[[nm]]
+    result[[pv("Shape")]]   <- env$Shape
+    result[[pv("Curve")]]   <- env$Curve
+    result[[pv("Turning")]] <- count_col[env$Turning]
     result[[pv("Linear_bt_sig")]] <- ifelse(
       result[[pv("Trend_Linear_Sig")]] == 0, NA, result[[pv("Linear_bt")]])
   }
@@ -766,7 +774,10 @@ sppt_longitudinal <- function(data,
 
     say("Calculating p-value trends...\n")
     pvt <- fit_unit_trends(Y_mat, result[[pv("intervals_overlap_p")]] == 1,
-                           trend_type, trend_alpha)
+                           trend_type, trend_alpha, C = C_mat,
+                           totals = totals_vec,
+                           test = if (use_percentages) "shares" else "counts",
+                           p_type = p_type, alpha = alpha)
     p_names <- c(Trend = "Trend_p", Trend_All = "Trend_p_All",
                  Trend_Linear_Sig = "Trend_p_Linear_Sig",
                  Linear_R2 = "Linear_p_R2", Linear_b0 = "Linear_p_b0",
@@ -774,6 +785,9 @@ sppt_longitudinal <- function(data,
                  Quad_b0 = "Quad_p_b0", Quad_bt = "Quad_p_bt",
                  Quad_bt2 = "Quad_p_bt2", Quad_Sig = "Quad_p_Sig")
     for (nm in names(p_names)) result[[pv(p_names[[nm]])]] <- pvt[[nm]]
+    result[[pv("Shape_p")]]   <- pvt$Shape
+    result[[pv("Curve_p")]]   <- pvt$Curve
+    result[[pv("Turning_p")]] <- count_col[pvt$Turning]
     result[[pv("Linear_p_bt_sig")]] <- ifelse(
       result[[pv("Trend_p_Linear_Sig")]] == 0, NA, result[[pv("Linear_p_bt")]])
   }
@@ -1085,8 +1099,12 @@ find_max_overlap_size <- function(lowers, uppers) {
 }
 
 # OLS trend summaries for every unit. Units where `stable` is TRUE get the
-# stable defaults (0 for classes, NA for coefficients).
-fit_unit_trends <- function(Y, stable, trend_type, alpha_trend) {
+# stable defaults (0 for classes, NA for coefficients). With C (the counts),
+# also the shape from the turning point of the fitted quadratic (Shape,
+# Curve, Turning; see trend_shape()).
+fit_unit_trends <- function(Y, stable, trend_type, alpha_trend, C = NULL,
+                            totals = NULL, test = "shares", p_type = "mid",
+                            alpha = 0.05) {
   n <- nrow(Y)
   out <- list(
     Trend = integer(n), Trend_All = integer(n), Trend_Linear_Sig = integer(n),
@@ -1160,6 +1178,40 @@ fit_unit_trends <- function(Y, stable, trend_type, alpha_trend) {
         else 0L
       }, error = function(e) 0L)
     }
+  }
+  if (!is.null(C)) {
+    T_ <- ncol(Y)
+    quad_p <- lin_p <- rep(NA_real_, n)
+    for (r in which(!stable)) {
+      y <- as.numeric(Y[r, ])
+      lin_p[r] <- tryCatch(suppressWarnings(summary(stats::lm(y ~ time)))$
+                             coefficients[2, 4], error = function(e) NA_real_)
+      if (quad) quad_p[r] <- tryCatch(suppressWarnings(summary(
+        stats::lm(y ~ time + tsq)))$coefficients[3, 4],
+        error = function(e) NA_real_)
+    }
+    lin_sig  <- !stable & !is.na(lin_p) & lin_p <= alpha_trend
+    quad_sig <- !stable & !is.na(quad_p) & quad_p <= alpha_trend
+    sh <- trend_shape(A = out$Quad_bt2, B = out$Quad_bt, lin_sig = lin_sig,
+                      quad_sig = quad_sig, lin_dir = sign(out$Linear_bt),
+                      T_ = T_,
+                      turn_ok = function(i, k, peak) {
+                        want <- ifelse(peak, 1, -1)
+                        d1 <- pair_share_dir(C[i, 1], C[cbind(i, k)],
+                                             rep(totals[1], length(i)),
+                                             totals[k], p_type, alpha, test)
+                        dT <- pair_share_dir(C[i, T_], C[cbind(i, k)],
+                                             rep(totals[T_], length(i)),
+                                             totals[k], p_type, alpha, test)
+                        d1 == want & dT == want
+                      })
+    shape <- ifelse(stable, "stable", "volatile")
+    has <- !stable & !is.na(sh$class)
+    shape[has] <- sh$class[has]
+    shape[rowSums(C > 0, na.rm = TRUE) == 0] <- "no events"
+    out$Shape   <- shape
+    out$Curve   <- ifelse(has, sh$curve, NA_character_)
+    out$Turning <- ifelse(has, sh$turning, NA_integer_)
   }
   out
 }
@@ -1495,6 +1547,28 @@ summary.sppt_long_result <- function(object, ...) {
     cat(first_last_lines(fl, rule = FALSE))
     cat(rule_line("-"))
   }
+  shape_lev <- c("stable", "increasing", "decreasing", "peak", "dip",
+                 "volatile", "no events")
+  shape_text <- function(nm) {
+    v <- object[[col(nm)]]
+    if (is.null(v)) return(NULL)
+    tb <- table(factor(v, shape_lev))
+    tab_text(tb[tb > 0 | names(tb) %in% c("stable", "increasing", "decreasing")])
+  }
+  sp <- if (isTRUE(meta$calculate_pvalues)) shape_text("Shape_p")
+  if (!is.null(sp)) cat(field_lines("Shape_p", sp))
+  shape_jt <- NULL
+  if (!is.null(sp) && !is.null(object[[col("baseline_interval")]])) {
+    df_s <- if (inherits(object, "sf")) sf::st_drop_geometry(object) else
+      as.data.frame(object)
+    shape_jt <- class_by_jenks(df_s[[col("Shape_p")]], df_s[[col("Curve_p")]],
+                               df_s[[col("baseline_interval")]],
+                               df_s[[cc[1]]], episodes = FALSE)
+    cat(rule_line("-"))
+    cat(sprintf("  Shape_p by Jenks class of %s\n", cc[1]))
+    for (ln in class_by_jenks_lines(shape_jt)) cat("  ", ln, "\n", sep = "")
+    cat(rule_line("-"))
+  }
   if (!is.null(trend_p)) cat(field_lines("Trend_p codes", tab_text(trend_p)))
   if (!is.null(trend_env)) cat(field_lines("Trend codes", tab_text(trend_env)))
   cat(field_lines("", "see ?sppt_longitudinal for the trend codes"))
@@ -1505,7 +1579,8 @@ summary.sppt_long_result <- function(object, ...) {
                                   rbind(all = env_all, robust = env_rob),
                                 pvalue = if (!is.null(p_all))
                                   rbind(all = p_all, robust = p_rob)),
-                 trend = list(envelope = trend_env, pvalue = trend_p)))
+                 trend = list(envelope = trend_env, pvalue = trend_p),
+                 shape_by_jenks = shape_jt))
 }
 
 #' @rdname summary.sppt_long_result
@@ -1619,4 +1694,21 @@ first_last_lines <- function(fl, rule = TRUE) {
         "no more different than two realisations of one process"
       else "more different than two realisations of one process")))
   if (rule) paste0(out, rule_line("="), "\n") else out
+}
+
+# Jenks breaks of the counts x into k classes: breaks on the non-zero
+# values, with zero as its own lower bound; equal-count breaks if the Jenks
+# classification fails. Shared by sppt_longitudinal() and sppt_series().
+jenks_breaks <- function(x, k) {
+  x_nz <- x[!is.na(x) & x > 0]
+  brks <- tryCatch({
+    ji <- suppressWarnings(
+      classInt::classIntervals(x_nz, n = k, style = "jenks"))
+    c(0, ji$brks)
+  }, error = function(e) {
+    warning("Jenks classification failed; falling back to equal-count ",
+            "breaks. Error: ", conditionMessage(e), call. = FALSE)
+    stats::quantile(x, probs = seq(0, 1, length.out = k + 1), na.rm = TRUE)
+  })
+  unique(brks)
 }

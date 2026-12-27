@@ -48,6 +48,32 @@ confidence tiers have been removed.
 
 ## New features
 
+* New `sppt_series()` (in development): the series SPPT, one exact test per
+  unit over all periods of a series with no base period, conditional on the
+  unit's total and the totals by period (a multivariate hypergeometric null
+  on shares). The omnibus statistic is partitioned into linear, quadratic
+  and residual parts, with a largest-residual statistic for simultaneous
+  bands. With two periods it reproduces the permutation p-values of
+  `sppt()`. The omnibus p-value is the test of change and the linear
+  contrast the test of a trend. Busy units use the normal distribution for
+  the contrasts (totals of 50 or more) and the chi-square for the omnibus
+  and residual (500 or more, without a correction); the band is always
+  exact or simulated. Monte Carlo mid-p values count ties at half weight.
+  `correction` adjusts the omnibus p-values and, under a correction,
+  re-simulates units at the Monte Carlo floor until the floor is below the
+  procedure's smallest threshold. Units are classed as stable, increasing
+  or decreasing (linear, flattening or steepening), peak or dip (from the
+  turning point of the fitted curve, anywhere inside the series), episode
+  (a significant omnibus and band with one period carrying at least 60% of
+  the omnibus statistic), stable but volatile, or no events. `plot()` draws
+  units' series with the simultaneous band.
+
+* `sppt_longitudinal()` gains `Shape`, `Curve` and `Turning` (and `_p`
+  versions): the shape of each unit's series from the turning point of the
+  fitted quadratic, with peaks and dips anywhere in the series and curved
+  trends labelled flattening or steepening. The `Trend` codes are unchanged,
+  to reproduce earlier results.
+
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation
   p-values, the sameness test, the degree of similarity, the cluster test
