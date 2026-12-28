@@ -8,6 +8,7 @@ sppt_series(
   data,
   group_col = "group",
   count_col,
+  compare = c("shares", "counts"),
   alpha = 0.05,
   pvalue_type = c("auto", "mid", "exact"),
   correction = "none",
@@ -36,6 +37,11 @@ sppt_series(
 
 \item{count_col}{At least two count columns, one per period, in time
 order.}
+
+\item{compare}{\code{"shares"} (default): test whether each unit's share of the
+study area's events stayed constant. \code{"counts"}: test whether its count
+stayed constant (equal probability in every period, given its total),
+as \code{compare} in \code{\link[=sppt]{sppt()}}.}
 
 \item{alpha}{Significance level for the classification. Default 0.05.}
 
@@ -140,6 +146,16 @@ the study area's events labelled by period. This is the exact
 conditional null of the unit-by-period 2 x T table (the unit against the
 rest of the study area), and with \code{T = 2} it is the permutation test of
 \code{\link[=sppt]{sppt()}} on shares (SPPT-p; Andresen 2027).
+
+With \code{compare = "counts"} the null is a constant count instead: given the
+unit's total, its counts are multinomial with equal probability in every
+period, whatever the study area's totals do. With \code{T = 2} this is the
+count test of \code{\link[=sppt]{sppt()}} (\code{compare = "counts"}). A unit that follows a
+study-area change, such as a crime drop, is classed by that change in
+counts but not in shares, so running both shows where counts changed and
+whether that change differed from the study area's. The statistics,
+classes, cluster test, corrections and map are the same; the contrast
+scores are then ordinary orthonormal polynomials in period.
 }
 \details{
 \strong{Statistics.} With expected counts \eqn{E_t = n_i q_t}, where

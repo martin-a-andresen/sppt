@@ -86,7 +86,12 @@ confidence tiers have been removed.
   units, and the map of classes (`create_maps = TRUE`; `sppt_map(x,
   "class")` or `plot(x, "class")`) outlines clusters of increasing units
   beyond chance solid and of decreasing units dashed. `plot()` draws
-  units' series with the simultaneous band.
+  units' series with the simultaneous band. `compare = "counts"` tests
+  whether each unit's count, rather than its share, stayed constant
+  (multinomial with equal probability in every period, given the unit's
+  total), with the same classes, so that units changing in count during a
+  study-area change can be found; with two periods it is the count test of
+  `sppt()`.
 
 * `sppt_longitudinal()` gains `Shape`, `Curve` and `Turning` (and `_p`
   versions): the shape of each unit's series from the turning point of the

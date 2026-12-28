@@ -353,3 +353,49 @@ test_that("trend_type, trend clusters and the class map", {
   expect_error(sppt_series(vancouver_ct, "id", cc[1:5], trend_type = "x",
                            verbose = FALSE))
 })
+
+test_that("compare = 'counts' uses the multinomial null with equal probabilities", {
+  Nt <- structure(c(50, 40, 30, 20, 15, 10), counts = TRUE)
+  expect_equal(om_q(Nt), rep(1 / 6, 6))
+  expect_equal(om_s2(7, Nt), 7)
+  B <- omnibus_basis(om_q(Nt))
+  sp <- omnibus_support(8, Nt)
+  expect_equal(sum(sp$w), 1)
+  expect_equal(sp$w, apply(sp$X, 1, dmultinom, prob = rep(1, 6)))
+  st <- omnibus_stats(sp$X, 8, Nt, B)
+  for (v in list(st$Q, abs(st$Z1), abs(st$Z2), st$M, st$Sc)) {
+    p <- omnibus_tail(v, sp$w, v)$exact
+    for (t in c(0.01, 0.05, 0.1))
+      expect_lte(sum(sp$w[p <= t + 1e-12]), t + 1e-12)
+  }
+  # Q is the Pearson statistic of the counts against n / T
+  x <- sp$X[17, ]
+  expect_equal(st$Q[17], sum((x - 8 / 6)^2 / (8 / 6)))
+  # two periods: the count test of sppt()
+  s2 <- sppt_series(vancouver_ct, "id", c("BNER2003", "BNER2025"),
+                    compare = "counts", route = "exact", max_support = 1e7,
+                    verbose = FALSE, create_maps = FALSE)
+  r2 <- sppt(vancouver_ct, "id", c("BNER2003", "BNER2025"),
+             compare = "counts", pvalue_type = "mid", verbose = FALSE,
+             create_maps = FALSE, clusters = FALSE)
+  expect_equal(s2$BNER_p_omnibus_mid, r2$pvalue, tolerance = 1e-5)
+  # a constant share in falling totals is stable in shares but decreasing
+  # in counts
+  Nt_true <- round(3000 * 0.9^(0:9))
+  set.seed(4)
+  C <- t(sapply(1:60, function(i) rmultinom(1, 40, Nt_true)))
+  C[1, ] <- as.vector(rmultinom(1, 400, Nt_true))
+  d <- data.frame(id = 1:60, C); names(d)[-1] <- paste0("y", 1:10)
+  sh <- sppt_series(d, "id", names(d)[-1], R = 999, seed = 1,
+                    verbose = FALSE)
+  ct <- sppt_series(d, "id", names(d)[-1], compare = "counts", R = 999,
+                    seed = 1, verbose = FALSE)
+  expect_equal(sh$y_category[1], "stable")
+  expect_equal(ct$y_category[1], "decreasing")
+  expect_identical(attr(ct, "series")$compare, "counts")
+  expect_output(print(ct), "constant count")
+  expect_equal(sh$y_p_omnibus, sppt_series(d, "id", names(d)[-1], R = 999,
+                                           seed = 1, verbose = FALSE)$y_p_omnibus)
+  expect_error(sppt_series(d, "id", names(d)[-1], compare = "x",
+                           verbose = FALSE))
+})
