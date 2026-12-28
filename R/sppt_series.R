@@ -15,6 +15,16 @@
 #' rest of the study area), and with `T = 2` it is the permutation test of
 #' [sppt()] on shares (SPPT-p; Andresen 2027).
 #'
+#' With `compare = "counts"` the null is a constant count instead: given the
+#' unit's total, its counts are multinomial with equal probability in every
+#' period, whatever the study area's totals do. With `T = 2` this is the
+#' count test of [sppt()] (`compare = "counts"`). A unit that follows a
+#' study-area change, such as a crime drop, is classed by that change in
+#' counts but not in shares, so running both shows where counts changed and
+#' whether that change differed from the study area's. The statistics,
+#' classes, cluster test, corrections and map are the same; the contrast
+#' scores are then ordinary orthonormal polynomials in period.
+#'
 #' @details
 #' **Statistics.** With expected counts \eqn{E_t = n_i q_t}, where
 #' \eqn{q_t = N_t / N} and \eqn{N = \sum_t N_t}, the omnibus statistic is
@@ -212,6 +222,10 @@
 #'   object only). Default `TRUE`. The map is stored in
 #'   `attr(x, "sppt_maps")`; redraw it with [sppt_map()] or
 #'   `plot(x, "class")`.
+#' @param compare `"shares"` (default): test whether each unit's share of the
+#'   study area's events stayed constant. `"counts"`: test whether its count
+#'   stayed constant (equal probability in every period, given its total),
+#'   as `compare` in [sppt()].
 #' @param verbose Print the summary. Default `TRUE`.
 #' @return The input with, for each unit (columns prefixed): `n` (events
 #'   over the series), `route` (of the omnibus p-value: `"exact"`,
@@ -252,6 +266,7 @@
 #' plot(o, "class")
 #' @export
 sppt_series <- function(data, group_col = "group", count_col,
+                         compare = c("shares", "counts"),
                          alpha = 0.05,
                          pvalue_type = c("auto", "mid", "exact"),
                          correction = "none",
@@ -267,6 +282,7 @@ sppt_series <- function(data, group_col = "group", count_col,
                          seed = NULL, prefix = NULL, verbose = TRUE) {
   pvalue_type  <- match.arg(pvalue_type)
   route        <- match.arg(route)
+  compare      <- match.arg(compare)
   trend_type   <- match.arg(trend_type)
   cluster_rule <- match.arg(cluster_rule)
   for (a in c("clusters", "create_maps")) {
@@ -332,6 +348,7 @@ sppt_series <- function(data, group_col = "group", count_col,
   if (any(Nt == 0))
     stop("Period(s) with no events in the study area: ",
          paste(count_col[Nt == 0], collapse = ", "), ".", call. = FALSE)
+  if (compare == "counts") attr(Nt, "counts") <- TRUE
 
   if (is.null(prefix)) {
     stem   <- gsub("[0-9]+$", "", count_col[1])
@@ -395,6 +412,7 @@ sppt_series <- function(data, group_col = "group", count_col,
   info$group_col   <- group_col
   info$pvalue_type <- pvalue_type
   info$trend_type  <- trend_type
+  info$compare     <- compare
   info$jenks_k <- jk
   info$jenks_breaks <- brks
   info$class_by_jenks <- jt
@@ -442,6 +460,22 @@ omnibus_asymptotic <- function(a) {
   stats::setNames(as.numeric(a), c("contrast", "omnibus"))
 }
 
+# The null of a constant share (multivariate hypergeometric given the
+# period totals) or, when Nt carries attribute "counts", of a constant count
+# (multinomial with equal probabilities, the limit of an infinite study
+# area). q: the expected share of the unit's events in each period; s2: the
+# variance factor, so that Var(x_t) = s2 q_t (1 - q_t).
+om_counts <- function(Nt) isTRUE(attr(Nt, "counts"))
+om_q <- function(Nt) {
+  T_ <- length(Nt)
+  if (om_counts(Nt)) rep(1 / T_, T_) else as.vector(Nt) / sum(Nt)
+}
+om_s2 <- function(n, Nt) {
+  if (om_counts(Nt)) return(n)
+  N <- sum(Nt)
+  n * (N - n) / (N - 1)
+}
+
 # Polynomial scores in period, orthonormal under the weights q: columns phi1
 # (linear) and phi2 (quadratic), with sum(q * phi) = 0, sum(q * phi^2) = 1
 # and sum(q * phi1 * phi2) = 0. The leading coefficient of each is positive.
@@ -463,8 +497,8 @@ omnibus_basis <- function(q) {
 
 # Statistics for a matrix X of arrangements (rows) of a unit with total n.
 omnibus_stats <- function(X, n, Nt, B) {
-  N  <- sum(Nt); q <- Nt / N; T_ <- length(Nt)
-  s2 <- n * (N - n) / (N - 1)
+  q  <- om_q(Nt); T_ <- length(Nt)
+  s2 <- om_s2(n, Nt)
   D  <- sweep(X, 2L, n * q)
   if (s2 <= 0) {
     z <- rep(0, nrow(X))
@@ -501,8 +535,8 @@ omnibus_combined <- function(Q, Z1, T_) {
 
 # The combined statistic alone, for the refinement draws.
 omnibus_Sc <- function(X, n, Nt, B) {
-  N <- sum(Nt); q <- Nt / N
-  s2 <- n * (N - n) / (N - 1)
+  q  <- om_q(Nt)
+  s2 <- om_s2(n, Nt)
   D <- sweep(X, 2L, n * q)
   Q  <- as.vector((D^2) %*% (1 / q)) / s2
   Z1 <- as.vector(D %*% B[, 1L]) / sqrt(s2)
@@ -511,8 +545,8 @@ omnibus_Sc <- function(X, n, Nt, B) {
 
 # The omnibus statistic alone, for the refinement draws.
 omnibus_Q <- function(X, n, Nt) {
-  N <- sum(Nt); q <- Nt / N
-  s2 <- n * (N - n) / (N - 1)
+  q  <- om_q(Nt)
+  s2 <- om_s2(n, Nt)
   D <- sweep(X, 2L, n * q)
   as.vector((D^2) %*% (1 / q)) / s2
 }
@@ -527,6 +561,10 @@ omnibus_support <- function(n, Nt) {
   bars <- utils::combn(n + T_ - 1, T_ - 1)
   bars <- if (is.matrix(bars)) t(bars) else matrix(bars, ncol = T_ - 1)
   X <- cbind(bars, n + T_) - cbind(0, bars) - 1
+  if (om_counts(Nt)) {                       # multinomial, equal probabilities
+    lw <- lfactorial(n) - rowSums(lfactorial(X)) - n * log(T_)
+    return(list(X = X, w = exp(lw)))
+  }
   ok <- apply(X <= rep(Nt, each = nrow(X)), 1L, all)
   X <- X[ok, , drop = FALSE]
   L <- matrix(lchoose(rep(Nt, each = nrow(X)), X), nrow(X))
@@ -537,6 +575,8 @@ omnibus_support <- function(n, Nt) {
 # R multivariate hypergeometric draws of n events over the periods.
 omnibus_draws <- function(n, Nt, R) {
   T_ <- length(Nt)
+  if (om_counts(Nt))                         # multinomial, equal probabilities
+    return(t(stats::rmultinom(R, n, rep(1 / T_, T_))))
   X <- matrix(0, R, T_)
   rem_n <- rep(n, R)
   rem_N <- sum(Nt)
@@ -654,7 +694,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                          episode_share = 0.6,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
                          quadratic = TRUE, verbose = FALSE) {
-  T_ <- ncol(C); N <- sum(Nt); q <- Nt / N
+  T_ <- ncol(C); q <- om_q(Nt)
   B  <- omnibus_basis(q)
   n  <- rowSums(C)
   U  <- nrow(C)
@@ -786,12 +826,13 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                     lin_dir = sign(tab$z_linear), T_ = T_,
                     turn_ok = function(i, k, peak) {
                       want <- ifelse(peak, 1, -1)
+                      pt_test <- if (om_counts(Nt)) "counts" else "shares"
                       d1 <- pair_share_dir(C[i, 1], C[cbind(i, k)],
                                            rep(Nt[1], length(i)), Nt[k],
-                                           p_type, alpha)
+                                           p_type, alpha, test = pt_test)
                       dT <- pair_share_dir(C[i, T_], C[cbind(i, k)],
                                            rep(Nt[T_], length(i)), Nt[k],
-                                           p_type, alpha)
+                                           p_type, alpha, test = pt_test)
                       d1 == want & dT == want
                     })
   curve <- rep(NA_character_, U); turning <- rep(NA_integer_, U)
@@ -857,7 +898,10 @@ print.sppt_series <- function(x, ...) {
   cat(field_lines("Units", sprintf("%s (%s with no events, not tested)",
                                    fmt(length(n)), fmt(sum(n == 0)))))
   cat(field_lines("Events", fmt(sum(info$totals))))
-  cat(field_lines("Null", "constant share; multivariate hypergeometric given the unit's total and the totals by period"))
+  counts <- identical(info$compare, "counts")
+  cat(field_lines("Null", if (counts)
+    "constant count; multinomial with equal probability in every period, given the unit's total" else
+    "constant share; multivariate hypergeometric given the unit's total and the totals by period"))
   r <- info$routes
   rt <- sprintf("omnibus p-values exact for %s units, Monte Carlo (R = %s) for %s",
                 fmt(r[["exact"]]), fmt(info$R), fmt(r[["monte_carlo"]]))
@@ -930,7 +974,10 @@ print.sppt_series <- function(x, ...) {
     "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant quadratic contrast gives a peak or dip when the fitted curve turns inside the series (and, with a significant linear contrast, the turning period differs significantly from both the first and last periods), or a curved increase or decrease when it does not; a significant linear contrast alone gives a linear increase or decrease. Units with none of these but a significant omnibus are stable but volatile: more movement than chance, with no direction. Check the classes against plot(). Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."
   else
     "Under the correction a unit changed when its adjusted combined p-value (the smaller of the omnibus and linear trend p-values, judged against the null) is at most alpha. Only those units are classified; within them, the parts are read at alpha as without a correction, and units with no trend, curve or episode are stable but volatile."
-  cat(field_lines("Note", paste(note, "A shared proportional change in every unit is not a change in shares and is not detected.")))
+  if (counts) note <- gsub("unit's share", "unit's count", note, fixed = TRUE)
+  cat(field_lines("Note", paste(note, if (counts)
+    "Counts: a unit that follows a study-area change (a crime drop, say) is classed by that change; compare with compare = \"shares\" for change relative to the study area." else
+    "A shared proportional change in every unit is not a change in shares and is not detected.")))
   wl(strrep("=", W))
   invisible(x)
 }
@@ -1014,7 +1061,8 @@ plot.sppt_series <- function(x, which = c("series", "class"), units = NULL,
            else paste0(p, "p_omnibus")
   rows <- lapply(sel, function(i) {
     ni <- n[i]
-    s2 <- ni * (N - ni) / (N - 1)
+    s2 <- if (identical(info$compare, "counts")) ni else
+      ni * (N - ni) / (N - 1)
     E  <- ni * q
     sdt <- sqrt(s2 * q * (1 - q))
     cr <- df[[paste0(p, "band_crit")]][i]

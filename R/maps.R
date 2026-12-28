@@ -501,7 +501,9 @@ build_maps_series <- function(result, map_crs = NULL, layout = list()) {
   p <- info$prefix
   quad <- !identical(info$trend_type, "linear")
   per <- info$periods
-  sub <- paste(c(sprintf("%s to %s, %s trends", per[1], per[length(per)],
+  sub <- paste(c(sprintf("%s to %s, %s, %s trends", per[1], per[length(per)],
+                         if (identical(info$compare, "counts")) "counts"
+                         else "shares",
                          if (quad) "quadratic" else "linear"),
                  trend_outline_lines(info$trend_clusters)),
                collapse = "\n")

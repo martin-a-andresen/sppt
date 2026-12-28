@@ -196,6 +196,32 @@ it, with the layout arguments of `sppt_map()`:
 plot(res_da, "class")
 ```
 
+## Counts rather than shares
+
+The share test asks whether each unit kept its share of the study area's
+events. With `compare = "counts"` the test asks whether it kept its number
+of events: given the unit's total, its counts are multinomial with equal
+probability in every period, whatever the study area's totals do. With two
+periods this is the count test of `sppt()`. The statistics, classes,
+cluster test, corrections and map are the same.
+
+Residential burglary fell over the series, so in counts nearly every tract
+decreases, while in shares many of them kept pace with the city. Read
+together, the two show where counts changed during the city-wide drop and
+whether each unit's change differed from the city's:
+
+```{r counts}
+res_n <- sppt_series(vancouver_ct, group_col = "id",
+                     count_col = paste0("BNER", 2003:2025),
+                     compare = "counts", R = 999, seed = 171717,
+                     verbose = FALSE, create_maps = FALSE)
+table(shares = res$BNER_category, counts = res_n$BNER_category)
+```
+
+A tract that is stable in shares and decreasing in counts fell with the
+city; one that is increasing in shares but decreasing in counts fell more
+slowly than the city did.
+
 ## Multiple testing corrections
 
 None is applied by default. With `correction`, a method of
@@ -244,6 +270,7 @@ res <- sppt_series(
   data                = vancouver_ct,
   group_col           = "id",
   count_col           = paste0("BNER", 2003:2025), # in time order
+  compare             = "shares",   # or "counts"
   alpha               = 0.05,       # level for the classes
   pvalue_type         = "auto",     # mid-p; exact under a correction
   correction          = "none",     # or "BY", "BH", ... on p_combined
