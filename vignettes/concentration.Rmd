@@ -1,0 +1,263 @@
+---
+title: "Crime concentration against random allocation"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Crime concentration against random allocation}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6,
+                      fig.height = 5, dpi = 72)
+```
+
+Crime is concentrated at a small share of places, but some concentration
+arises by chance alone, above all when there are fewer events than units.
+With 2,000 burglaries on 14,000 street segments, at most 2,000 segments
+can hold one, so a randomly allocated pattern is already highly
+concentrated by the usual metrics. The package therefore reports every
+concentration metric against random allocations of the same events, as it
+does for the spatial point pattern test.
+
+Three functions cover the questions most often asked:
+
+* `sppt_concentration()`: how concentrated is each pattern, by the
+  standard metrics, compared with random allocation?
+* `sppt_gini_local()`: which units hold more or fewer events than random
+  (Gao and Andresen 2025)?
+* `sppt_gini_nested()`: how concentrated are events within each
+  higher-level unit, such as street segments within census tracts
+  (O'Brien 2019)?
+
+`sppt_gini()` and `sppt_lorenz()` give the Gini coefficient and the
+Lorenz curve of a single vector of counts. The metrics are meant for fine
+units such as street segments; at larger areal units the random
+allocation behaves differently, as noted below.
+
+```{r}
+library(sppt)
+```
+
+## Random allocation
+
+Each pattern's observed total is allocated at random `R` times (a
+multinomial allocation), by default in proportion to exposure: area for
+polygons and length for lines such as street segments, as everywhere in
+the package. `random_by = "units"` gives every unit equal probability, and
+naming a column (population, say) allocates in proportion to it. The
+expected value of each metric is the median over the allocations, and its
+envelope is their 2.5th and 97.5th percentiles. `R = 999` is the default;
+199 is used here to keep the examples quick.
+
+## Concentration metrics
+
+`vancouver_seg` holds the burglary counts on 14,188 Vancouver street
+segments. Several count columns, and several layers given as a named
+list, can be compared at once.
+
+```{r concentration}
+cc <- sppt_concentration(vancouver_seg, c("BNER2021", "BNEC2021"),
+                         R = 199, lorenz = FALSE, seed = 1)
+```
+
+For each count column the table gives:
+
+* the **Gini** coefficient and the **generalized Gini** of Bernasco and
+  Steenbeek (2017), which rescales the Gini against the limit set by having
+  fewer events than units;
+* **50-X** and **25-X**, the percentage of units that hold 50 and 25 per
+  cent of the events (Weisburd 2015), and their generalized forms, which
+  divide by the number of units that could hold an event (Andresen and
+  Weisburd 2026);
+* **5-X**, the percentage of events in the busiest 5 per cent of units
+  (Hipp and Kim 2017), and its generalized form;
+* the **rank envelope** rows, described below.
+
+Each metric has its expected value under random allocation, the 2.5th and
+97.5th percentiles, a **marginal** value (positive when more concentrated
+than random: the marginal Gini of Gao and Andresen 2025 for the Gini rows,
+the marginal crime concentration of Chalfin, Kaplan and Cuellar 2021 for
+50-X) and a p-value. The p-value is one-sided by default
+(`alternative = "greater"`): the share of allocations at least as
+concentrated as observed, (1 + r)/(R + 1). `"less"` tests the other
+direction and `"two.sided"` either. A p-value near 1 under `"greater"`
+means the events are less concentrated than random, not that the test
+failed.
+
+The table is also a data frame, for a paper or further work:
+
+```{r table}
+head(as.data.frame(cc)[, c("variable", "metric", "observed", "expected",
+                           "marginal", "p_value")], 8)
+```
+
+## The rank envelope
+
+The rank envelope compares the busiest unit with the busiest unit under
+random allocation, the second with the second, and so on (Andresen, under
+review). Location plays no part, so it asks whether the events are more
+concentrated than chance, not where. It gives the percentage of units
+above their rank's envelope, the percentage of events in excess of the
+envelope, the percentage of events in the units above it, and the
+percentages of units below and within it. Its expected values and
+p-values come from a second set of allocations, so that no allocation is
+compared with an envelope it helped to build.
+
+```{r envelope-plot}
+plot(cc, type = "envelope", variable = "BNEC2021")
+```
+
+The units above the envelope form the over-represented part of the
+distribution, the collective excess over random. The rank envelope is a
+test of the whole distribution, not a set of tests of units: a unit above
+its rank's envelope is not, by itself, beyond chance, and a map of those
+units should not be read that way. For units that individually hold more
+events than random, use `sppt_gini_local()` or the test of one pattern
+against random allocation in `sppt()` (`vignette("sppt")`).
+
+With the total fixed, units below the envelope are mostly the counterpart
+of concentration (units holding no events where random allocation gives
+them some), not separate evidence of dispersion. At larger areal units
+the rank envelope can mislead: when area makes random allocation more
+unequal than the observed counts, units further down the ranking sit
+above the envelope although the pattern is more even than random. The
+printed table then carries a note.
+
+## Lorenz curves
+
+With `lorenz = TRUE` (the default) the regular and generalized Lorenz
+curves are drawn for each count column and stored in element `lorenz`;
+`plot(x, type = "lorenz")` redraws them. The dashed line is perfect
+equality, and on the regular curve the dotted line is the most even
+allocation possible with fewer events than units:
+
+```{r lorenz, fig.width = 7, fig.height = 4}
+cc_l <- sppt_concentration(vancouver_seg, "BNEC2021", R = 199, rank = FALSE,
+                           verbose = FALSE, seed = 1)
+```
+
+## Local Gini: the units driving concentration
+
+`sppt_gini_local()` follows Gao and Andresen (2025). Globally it tests the
+generalized Gini against random allocation, with the marginal generalized
+Gini and the marginal crime concentration. Locally, the central 95 per
+cent of each unit's counts across the allocations is its envelope: units
+above it hold more events than random, units below fewer. The
+dissimilarity index is the share of all units outside their envelopes,
+split into a concentration index (above) and a dispersion index (below).
+
+```{r local}
+gl <- sppt_gini_local(vancouver_seg, "BNEC2021", R = 199, seed = 1)
+table(gl$BNEC2021_local)   # 1 above, -1 below, 0 inside the envelope
+```
+
+Each unit's envelope is a test at `level`, uncorrected, so with thousands
+of units some fall outside by chance. `random_by = "units"` with
+`unbiased = FALSE` and `R = 1000` reproduces the published code. `plot()`
+maps the units above and below their envelopes:
+
+```{r local-map, fig.height = 6}
+plot(gl)
+```
+
+## Nested Gini: concentration within higher-level units
+
+`sppt_gini_nested()` measures the concentration of events among the
+lower-level units inside each higher-level unit, the nested Gini
+coefficients of O'Brien (2019). Each nest's generalized Gini is compared
+with its own random allocation, so that a nest with few events is not read
+as highly concentrated just because a handful of events can only fall in a
+handful of units. As in O'Brien (2019), a nest is tested only when it has
+at least 5 events and 5 lower-level units (`min_events`, `min_units`).
+
+The segments carry the census tract they fall in (`ct`). Giving the tract
+polygons as `nest_data` draws the map:
+
+```{r nested, fig.width = 8, fig.height = 6.5}
+ct <- vancouver_ct
+ct$ct <- ct$id
+ng <- sppt_gini_nested(vancouver_seg, "BNEC2021", nest_col = "ct",
+                       nest_data = ct, seed = 1)
+head(ng$nests)
+```
+
+Each eligible nest is a test, so about `alpha` of them are flagged by
+chance; `correction` adjusts the nests' p-values with a method of
+`stats::p.adjust()`.
+
+## A single vector of counts
+
+`sppt_gini()` gives the Gini of any vector of counts, generalized and
+unbiased by default, with a bootstrap interval if asked; `sppt_lorenz()`
+draws its Lorenz curve. Neither compares with random allocation.
+
+```{r single}
+sppt_gini(vancouver_seg$BNEC2021)
+sppt_gini(vancouver_seg$BNEC2021, generalized = FALSE)
+```
+
+## All options
+
+```{r all-options, eval = FALSE}
+cc <- sppt_concentration(
+  data        = vancouver_seg,   # sf, data frame, vector or named list
+  count_col   = c("BNER2021", "BNEC2021"),
+  random_by   = "exposure",      # or "units", or an exposure column
+  R           = 999,             # random allocations
+  level       = 0.95,            # envelope level
+  alternative = "greater",       # or "less" or "two.sided"
+  rank        = TRUE,            # rank envelope rows
+  unbiased    = TRUE,            # unbiased Gini
+  lorenz      = TRUE,            # draw the Lorenz curves
+  group_col   = NULL,            # unit id carried into the envelope detail
+  seed        = NULL,
+  verbose     = TRUE
+)
+
+gl <- sppt_gini_local(vancouver_seg, count_col = "BNEC2021",
+                      random_by = "exposure", R = 999, level = 0.95,
+                      alternative = "greater", unbiased = TRUE,
+                      seed = NULL, verbose = TRUE)
+
+ng <- sppt_gini_nested(vancouver_seg, count_col = "BNEC2021",
+                       nest_col = "ct", nest_data = ct,
+                       random_by = "exposure", R = "auto", level = 0.95,
+                       unbiased = TRUE, min_events = 5, min_units = 5,
+                       correction = "none", alpha = 0.05,
+                       create_maps = TRUE, seed = NULL, verbose = TRUE)
+```
+
+## References
+
+Andresen, M.A. (under review). *European Journal on Criminal Policy and
+Research*.
+
+Andresen, M.A. and Weisburd, D. (2026). Ockham's razor and the measurement
+of crime concentrations at places. *Journal of Quantitative Criminology*,
+42(3), 569-588.
+
+Bernasco, W. and Steenbeek, W. (2017). More places than crimes:
+Implications for evaluating the law of crime concentration at place.
+*Journal of Quantitative Criminology*, 33(3), 451-467.
+<doi:10.1007/s10940-016-9324-7>
+
+Chalfin, A., Kaplan, J. and Cuellar, M. (2021). Measuring marginal crime
+concentration: A new solution to an old problem. *Journal of Research in
+Crime and Delinquency*, 58(4), 467-504.
+
+Gao, Y. and Andresen, M.A. (2025). Generalized Gini coefficient, its
+statistical significance, and the local areas driving the global result.
+*Journal of Criminal Justice*, 101, 102524.
+
+Hipp, J.R. and Kim, Y.-A. (2017). Measuring crime concentration across
+cities of varying sizes. *Journal of Quantitative Criminology*, 33(3),
+595-632.
+
+O'Brien, D.T. (2019). The action is everywhere, but greater at more
+localized spatial scales: Comparing concentrations of crime across
+addresses, streets, and neighborhoods. *Journal of Research in Crime and
+Delinquency*, 56(3), 339-377. <doi:10.1177/0022427818806040>
+
+Weisburd, D. (2015). The law of crime concentration and the criminology of
+place. *Criminology*, 53(2), 133-157.

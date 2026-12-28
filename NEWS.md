@@ -226,6 +226,12 @@ confidence tiers have been removed.
 
 ## Other changes
 
+* Four vignettes: `vignette("sppt")` (two patterns, with sections on the
+  maps and the bootstrap), `vignette("sppt_longitudinal")` (change against
+  a base period), `vignette("sppt_series")` (all periods at once) and
+  `vignette("concentration")` (crime concentration on street segments).
+  The README has a table of which function answers which question.
+
 * The low-power warnings and the power line of the report describe
   unit-level power and point to the clusters beyond chance.
 * `pvalue` is stored to six significant digits rather than six decimal

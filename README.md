@@ -3,7 +3,20 @@
 Spatial point pattern test for areal data.
 
 `sppt` compares spatial distributions of events aggregated to areal units,
-such as crimes counted by census tract.
+such as crimes counted by census tract, dissemination area or street
+segment, and measures how concentrated they are.
+
+## Which function?
+
+| Question | Function | Vignette |
+|---|---|---|
+| Are two patterns distributed the same way, and where do they differ? | `sppt()` | `vignette("sppt")` |
+| Is one pattern distributed at random (by area, length or another exposure)? | `sppt()` with one column | `vignette("sppt")` |
+| Where and when did a time series depart from its first period? | `sppt_longitudinal()` | `vignette("sppt_longitudinal")` |
+| Did each unit's share stay constant over all periods at once? | `sppt_series()` | `vignette("sppt_series")` |
+| How concentrated are the events, compared with random allocation? | `sppt_concentration()`, `sppt_gini_local()`, `sppt_gini_nested()` | `vignette("concentration")` |
+
+## Functions
 
 * `sppt()` compares two patterns unit by unit with exact permutation
   p-values, and summarises the map with the robust S index, a sameness
@@ -17,10 +30,18 @@ such as crimes counted by census tract.
 * `sppt_similarity()` returns the degree of similarity S_D: the smallest
   share of events that would have to move for the patterns to test as the
   same.
+* `sppt_expected()` gives the unit-level power and false discovery rate
+  expected at a given `lambda_min`, to help choose a spatial scale.
 * `sppt_longitudinal()` compares every period of a time series with the
-  first and classifies each unit's trajectory.
+  first, classifies each unit's trajectory (stable, increasing,
+  decreasing, peak, dip or volatile) and tests whether increasing and
+  decreasing units cluster beyond chance.
+* `sppt_series()` tests each unit over all periods at once, with no base
+  period, classifies the shape of its series and maps the classes with
+  clusters beyond chance outlined.
 * `sppt_sameness()` tests an S index against sameness.
-* `sppt_map()` redraws the maps from either analysis with a chosen layout.
+* `sppt_map()` redraws the maps of any of these analyses with a chosen
+  layout.
 
 Crime concentration:
 
@@ -40,7 +61,8 @@ Crime concentration:
 ## Installation
 
 ```r
-install.packages("sppt")
+install.packages("sppt")                              # CRAN release
+remotes::install_github("martin-a-andresen/sppt")     # development version
 ```
 
 ## Example
@@ -56,9 +78,10 @@ sppt_clusters(res)
 
 long <- sppt_longitudinal(vancouver_ct, group_col = "id",
                           count_col = paste0("BNER", 2003:2025), seed = 42)
+series <- sppt_series(vancouver_ct, group_col = "id",
+                      count_col = paste0("BNER", 2003:2025), seed = 42)
+cc <- sppt_concentration(vancouver_seg, "BNEC2021", seed = 42)
 ```
-
-See `vignette("sppt")` and `vignette("sppt_longitudinal")`.
 
 ## References
 

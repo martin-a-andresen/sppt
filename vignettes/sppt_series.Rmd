@@ -1,0 +1,276 @@
+---
+title: "Change over all periods at once with sppt_series()"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Change over all periods at once with sppt_series()}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6,
+                      fig.height = 5, dpi = 72)
+```
+
+`sppt_series()` tests, for each unit, whether its share of the study
+area's events stayed constant across all periods of a time series, with
+one test that uses every period at once. No period is privileged, so an
+unusual first year does not enter every comparison. Each unit is then
+classed by the shape of its series: stable, increasing, decreasing, a peak
+or a dip, an episode, or stable but volatile.
+
+## Which function to use
+
+The package has two tests of change over time, and they ask different
+questions.
+
+* `sppt_longitudinal()` (`vignette("sppt_longitudinal")`) compares each
+  period with a base period. It answers "where and when did the pattern
+  depart from where it started?", and suits questions with a natural
+  starting point, such as change since a policy or an event.
+* `sppt_series()` tests all periods at once with no base period: did each
+  unit's share stay constant over the whole series? It uses every period
+  equally and tests for a trend directly, but it does not say which
+  periods differ from which.
+
+The two can disagree, and both readings can be useful for the same data.
+This vignette assumes `vignette("sppt")` for the cluster test and the
+maps.
+
+```{r}
+library(sppt)
+```
+
+## The test
+
+Given a unit's total over the series and the study area's totals by
+period, the unit's counts by period follow a multivariate hypergeometric
+distribution under a constant share: its events are a random draw,
+without replacement, from the study area's events labelled by period.
+This is the exact conditional null of the unit-by-period table (the unit
+against the rest of the study area), and with two periods it is the
+permutation test of `sppt()`.
+
+Four statistics are computed from that null:
+
+* the **omnibus** statistic, which tests whether the unit's share changed
+  at all (`p_omnibus`);
+* the **linear contrast**, which tests for a trend (the Cochran-Armitage
+  trend test). It concentrates the evidence for a gradual change on one
+  degree of freedom, so it can be significant when the omnibus is not;
+* the **quadratic contrast**, which tests for curvature;
+* the largest standardized residual of any one period, which gives the
+  simultaneous **band** used to plot a unit's series and to find episodes.
+
+The contrasts are weighted by the study area's totals by period, so they
+are uncorrelated under the null whatever those totals do. The p-values are
+mid-p by default, and exact under a multiple testing correction, as in
+`sppt()`.
+
+## Getting started
+
+Give the count columns in time order. `R` is the number of Monte Carlo
+draws for units whose null is too large to enumerate; the default is 9,999,
+and 999 is used here to keep the example quick.
+
+```{r quick}
+res <- sppt_series(
+  data        = vancouver_ct,
+  group_col   = "id",
+  count_col   = paste0("BNER", 2003:2025),
+  alpha       = 0.05,
+  R           = 999,
+  seed        = 171717,
+  create_maps = FALSE
+)
+```
+
+The printout gives the routes used for the p-values, the units that
+changed, the classes with their curve labels, the trend clusters and the
+classes by Jenks class of the first period's count.
+
+**Routes.** The null is enumerated exactly when it is small enough
+(`max_support`), which with 23 periods means units with totals of about 5
+or fewer. Above that, it is simulated with `R` draws. In busy units, where
+the asymptotic distributions hold, the normal distribution gives the
+contrast p-values from a total of 50 events and the chi-square gives the
+omnibus p-values from 500 events, without a correction only. The cutoffs
+come from size checks under Vancouver's totals; `asymptotic = FALSE` keeps
+exact or simulated p-values throughout, which is safer with unusual totals
+such as a sharp one-period shock.
+
+## Classes
+
+Each tested unit gets the first class that applies:
+
+* **episode**: the omnibus and the band are significant and one period
+  carries at least 60 per cent of the omnibus statistic
+  (`episode_share`);
+* **peak** or **dip**: the quadratic contrast is significant and the
+  fitted curve turns at a period strictly inside the series. When the
+  linear contrast is also significant, the share in the turning period
+  must also be significantly above (peak) or below (dip) the shares in
+  both the first and the last period. The turn need not be in the middle;
+* **increasing** or **decreasing**: a significant linear contrast, or a
+  significant quadratic contrast that is not a peak or dip. `curve` labels
+  each as linear, flattening (the change slows, as in a logarithmic or
+  inverse shape) or steepening (the change speeds up);
+* **volatile** (stable but volatile): the omnibus is significant but none
+  of the above. The share moves more than chance allows, with no
+  direction;
+* **stable**: none of the above;
+* **no events**: zero events in every period, not tested.
+
+```{r}
+table(res$BNER_category)
+table(res$BNER_category, res$BNER_curve, useNA = "ifany")
+```
+
+Because the classes are read from several uncorrected tests, about 15 per
+cent of units with a constant share get a class other than stable at
+`alpha = 0.05` in simulations under Vancouver's burglary totals. The
+classes describe the series; a quadratic fits some shapes poorly, so check
+them against the plotted series.
+
+The table of classes by Jenks class of the first period's count, as in
+`sppt_longitudinal()`, is stored on the result:
+
+```{r}
+attr(res, "series")$class_by_jenks
+```
+
+With `trend_type = "linear"`, only the linear contrast is read as a trend:
+there are no peaks, dips or curved trends, and units with a significant
+omnibus and no linear trend or episode are stable but volatile. The
+p-values are the same under either trend type; only the classes change.
+
+## Plotting units' series
+
+`plot()` draws each unit's counts against those expected under a constant
+share, with the simultaneous band. By default it draws up to 12 changed
+units; `units` names particular ones.
+
+```{r series-plot, fig.width = 7, fig.height = 5}
+pick <- sapply(c("increasing", "decreasing", "peak", "dip"), function(k)
+  res$id[res$BNER_category == k][1])          # one unit of each class
+plot(res, units = pick)
+```
+
+Residential burglary fell over the series, so most units' counts fall too.
+The classes are about each unit's share, so read the counts against the
+dashed line of counts expected under a constant share: an increasing unit
+falls more slowly than the city, and a peak rises above the line in its
+middle periods. Points outside the band are marked above or below. The
+band describes the series; it is not a second test of the unit.
+
+## Trend clusters and the map of classes
+
+The cluster test of `sppt()` is run on the map of classes: increasing
+units against decreasing units, with every other tested unit unflagged.
+Clusters of increasing units, and of decreasing units, larger than chance
+would form are outlined on the map of classes (solid and dashed) and
+recorded in `trend_cluster`. The printout says whether cluster
+significance is achieved. The number of clusters is not limited, and the
+count stops at the first number of clusters that fails, as in `sppt()`.
+
+The test's chance ceiling flags a share `alpha` of units at random; in
+simulations under Vancouver's burglary totals with a constant share, about
+that share of units was classed increasing or decreasing. Under a
+correction fewer are, so the ceiling is conservative. Trend clusters
+matter most at fine scales:
+
+```{r da}
+res_da <- sppt_series(vancouver_da, group_col = "id",
+                      count_col = paste0("BNER", 2003:2025),
+                      R = 999, seed = 171717, verbose = FALSE,
+                      create_maps = FALSE)
+attr(res_da, "series")$trend_clusters$summary[
+  c("n_clusters", "n_up", "n_down")]
+```
+
+With `create_maps = TRUE` (the default) the map of classes is printed and
+stored on the result. `plot(x, "class")` and `sppt_map(x, "class")` redraw
+it, with the layout arguments of `sppt_map()`:
+
+```{r class-map, fig.height = 6}
+plot(res_da, "class")
+```
+
+## Multiple testing corrections
+
+None is applied by default. With `correction`, a method of
+`stats::p.adjust()`, one combined p-value per unit is adjusted
+(`p_combined_adj`). The combined statistic is the stronger of the omnibus
+and the linear-contrast evidence, and its p-value comes from the same
+exact or simulated null as the other statistics, so it is valid. The
+omnibus alone has little power against a falling share when the study
+area's totals fall steeply, because a falling share moves a unit's events
+into the busy early periods; the linear contrast does not have this
+weakness, and the combined p-value keeps the power of both at the cost of
+one test per unit.
+
+Under a correction, units at the Monte Carlo floor, 1/(R + 1), are
+simulated again with ten times as many draws at each step until the floor
+is below the correction's smallest threshold (at most `R_max` draws), and
+the chi-square is not used. Only units that pass the correction are
+classified.
+
+```{r correction}
+res_by <- sppt_series(vancouver_ct, group_col = "id",
+                      count_col = paste0("BNER", 2003:2025),
+                      correction = "BY", R = 999, seed = 171717,
+                      verbose = FALSE, create_maps = FALSE)
+table(uncorrected = res$BNER_category, BY = res_by$BNER_category)
+```
+
+## Comparing with sppt_longitudinal()
+
+The two tests can be read side by side for the same data:
+
+```{r compare}
+res_long <- sppt_longitudinal(vancouver_ct, group_col = "id",
+                              count_col = paste0("BNER", 2003:2025),
+                              seed = 171717, verbose = FALSE,
+                              create_maps = FALSE, create_time_plot = FALSE)
+table(longitudinal = res_long$BNER_Shape_p, series = res$BNER_category)
+```
+
+## All options
+
+The call below lists every argument with its default value.
+
+```{r all-options, eval = FALSE}
+res <- sppt_series(
+  data                = vancouver_ct,
+  group_col           = "id",
+  count_col           = paste0("BNER", 2003:2025), # in time order
+  alpha               = 0.05,       # level for the classes
+  pvalue_type         = "auto",     # mid-p; exact under a correction
+  correction          = "none",     # or "BY", "BH", ... on p_combined
+  route               = "auto",     # or "exact" or "monte_carlo"
+  asymptotic          = c(contrast = 50, omnibus = 500), # or FALSE
+  trend_type          = "quadratic", # or "linear"
+  episode_share       = 0.6,        # share of the omnibus in one period
+  max_support         = 2e5,        # largest null enumerated exactly
+  R                   = 9999,       # Monte Carlo draws per unit total
+  R_max               = 1e7,        # most draws when refining
+  jenks               = "optimal",  # or a fixed number of classes
+  jenks_gvf_threshold = 0.05,       # GVF stopping rule for "optimal"
+  clusters            = TRUE,       # trend cluster test
+  cluster_rule        = "one_gap",  # or "contiguous"
+  cluster_nsim        = 999,        # null draws for the cluster test
+  create_maps         = TRUE,       # map of classes (sf data only)
+  seed                = NULL,       # set for reproducible results
+  prefix              = NULL,       # output prefix; NULL derives "BNER_"
+  verbose             = TRUE        # print the summary
+)
+```
+
+## References
+
+Andresen, M.A. (2027). Properties of the spatial point pattern test:
+Unit-level performance, error geography, and cluster-level inference across
+scales. *Journal of Criminal Justice*, 108, Article 102802.
+
+Lancaster, H.O. (1961). Significance tests in discrete distributions.
+*Journal of the American Statistical Association*, 56(294), 223-234.
