@@ -1,8 +1,8 @@
 ---
-title: "Longitudinal change with sppt_longitudinal()"
+title: "Change against a base period with sppt_longitudinal()"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Longitudinal change with sppt_longitudinal()}
+  %\VignetteIndexEntry{Change against a base period with sppt_longitudinal()}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -13,8 +13,29 @@ knitr::opts_chunk$set(collapse = TRUE, comment = "#>", fig.width = 6,
 ```
 
 `sppt_longitudinal()` extends the spatial point pattern test to a time
-series. Every period is compared with the first (the base), and each unit's
-trajectory over the whole series is classified (Andresen 2026).
+series (Andresen 2026). Every period is compared with the first, the base
+period, using the permutation p-values of `sppt()`. Each unit is then
+classed by its trajectory over the whole series: stable, increasing,
+decreasing, a peak or a dip, or changed with no trend.
+
+## Which function to use
+
+The package has two tests of change over time, and they ask different
+questions.
+
+* `sppt_longitudinal()` compares each period with a base period. It answers
+  "where and when did the pattern depart from where it started?", and suits
+  questions with a natural starting point, such as change since a policy or
+  an event. Each comparison is a two-pattern test, so the results read like
+  a series of `sppt()` maps.
+* `sppt_series()` (`vignette("sppt_series")`) tests all periods at once
+  with no base period: did each unit's share stay constant over the whole
+  series? It uses every period equally and tests for a trend directly,
+  but it does not say which periods differ from which.
+
+The two can disagree, and both readings can be useful for the same data.
+This vignette assumes `vignette("sppt")` for the two-pattern test, its
+clusters and its maps.
 
 ```{r}
 library(sppt)
@@ -34,69 +55,140 @@ res <- sppt_longitudinal(
   alpha            = 0.05,
   seed             = 171717,
   verbose          = FALSE,
-  create_maps      = FALSE
+  create_maps      = FALSE,
+  create_time_plot = FALSE
 )
 ```
 
-The time plot shows total events per period.
-
-The results test each period against 2003 at `alpha`, with the permutation
-p-values of `sppt()` (mid-p by default), which are exact and stay valid when
-the totals change a lot over the series: a unit is stable when no period
-differs significantly. For units that are not stable, a trend is fitted to
-the unit's share of events over time. `method = "bootstrap"` gives the
-bootstrap p-values of version 1.1.0 and Andresen (2026).
-
-With `calculate_ci = TRUE` (off by default, as in `sppt()`) a second set of
-**envelope** results is added, from bootstrap confidence intervals: a unit
-is stable when all its intervals overlap. These come with their own
-columns, indices, trend tables and maps, and the time plot shows the summed
-envelopes. They do not depend on `method`, and with `method = "bootstrap"`
-they reproduce version 1.1.0 in full.
-
-`summary()` gives the S indices, the comparison of the first and last
-periods (robust S and its sameness test, the cluster test, and S_D) and the trend counts at a glance.
+Each period from 2004 to 2025 is tested against 2003 with exact
+permutation p-values (mid-p by default), which stay valid when the totals
+change a lot over the series. A unit is stable when no period differs
+significantly from the base. `summary()` gives the stability indices, the
+comparison of the first and last periods, the trend counts, the trend
+shapes and the trend clusters at a glance.
 
 ```{r}
-summary(res)
+s <- summary(res)
 ```
+
+The p-values of every period are in `pvalue_<period>` columns, and in a
+units-by-periods matrix:
 
 ```{r}
-# Share of units with no significant change in any period
-attr(res, "si_overlap_p")
-
-# Trend classes on the p-value results:
-#  2 / -2 significant increase / decrease, 1 / -1 not significant, 0 stable
-table(res$BNER_Trend_p)
+pm <- attr(res, "pvalue_matrix")
+dim(pm)
+colSums(pm[, -1] <= 0.05, na.rm = TRUE)   # units flagged in each period
 ```
 
-The trend outcomes are also tabulated by the Jenks class of each unit's
-base-period count:
+## Trend shapes
+
+For each unit that is not stable, a quadratic trend is fitted to its share
+of events over time (`trend_type = "quadratic"`, the default with four or
+more periods), and tested at `trend_alpha`. The fitted curve classes the unit in `Shape_p`:
+
+* **increasing** or **decreasing**: a significant linear trend, or a curve
+  that does not turn inside the series;
+* **peak** or **dip**: a significant curve whose turning point falls inside
+  the series, checked against the data: when the linear trend is also
+  significant, the turning period must differ significantly from both the
+  first and the last period;
+* **volatile**: changed in at least one period, with no trend;
+* **stable**: no period differs from the base;
+* **no events**: zero in every period, which is stable but different.
+
+`Curve_p` labels each increase or decrease as linear, flattening (the
+change slows, as in a logarithmic or inverse shape) or steepening (the
+change speeds up), and `Turning_p` gives the period where a peak or dip
+turns. With `trend_type = "linear"` only the linear trend is fitted, and
+there are no peaks, dips or curves.
 
 ```{r}
-attr(res, "interval_table_p_linear")
+table(res$BNER_Shape_p)
+table(res$BNER_Shape_p, res$BNER_Curve_p, useNA = "ifany")
 ```
 
-## Maps
+The shapes are tabulated by the Jenks class of each unit's count in the
+first period, so that trajectories can be read against where units started:
 
-With `create_maps = TRUE` (the default) the function prints up to 10 maps
-(up to 19 with `calculate_ci = TRUE`) and stores them on the result. The `"p_first_last"` map shows the units
-flagged between the first and last periods, with clusters beyond chance
-outlined. `sppt_map()` redraws any of them with a
-different layout; its help page lists the map names.
-
-```{r map}
-sppt_map(res, "p_trend")
+```{r}
+s$shape_by_jenks
 ```
 
-The built-in layout places categorical legends inside the panel at the top
-left, which suits Vancouver. For a study area with a different shape, move
-them:
+The `Trend_p` codes of earlier versions are kept, so earlier results
+reproduce; `Shape_p` is the easier reading.
 
-```{r map-custom}
-sppt_map(res, "p_trend", legend_position = "bottom",
-         north_arrow = "tl", scale_bar = "br")
+## First against last period
+
+The first and last periods are compared as in `sppt()`: robust S and its
+sameness test, S_D, and the cluster test, with the clusters beyond chance
+outlined on the `"p_first_last"` map.
+
+```{r}
+fl <- attr(res, "first_last")
+fl$s_index
+fl$similarity$s_index_d
+fl$clusters$n_clusters
 ```
+
+## Trend clusters
+
+The cluster test of `sppt()` is also run on the map of `Shape_p`:
+increasing units against decreasing units, with every other unit with
+events unflagged. Clusters of increasing units, and of decreasing units,
+larger than chance would form are outlined on the `"p_shape"` map (solid
+and dashed) and recorded in `Shape_p_cluster`. The printout says whether
+cluster significance is achieved. The number of clusters is not limited,
+and the count stops at the first number of clusters that fails, as in
+`sppt()`.
+
+The test's chance ceiling flags a share `alpha` of units at random. In
+simulations under Vancouver's burglary totals with constant shares, fewer
+units than that were classed increasing or decreasing, so the ceiling is
+conservative. Trend clusters matter most at fine scales, where
+`sppt_longitudinal()` warns that unit-level power is low in some periods:
+
+```{r da}
+res_da <- sppt_longitudinal(vancouver_da, group_col = "id",
+                            count_col = paste0("BNER", 2003:2025),
+                            seed = 171717, verbose = FALSE,
+                            create_maps = FALSE, create_time_plot = FALSE)
+attr(res_da, "shape_clusters")$summary[c("n_clusters", "n_up", "n_down")]
+```
+
+```{r shape-map, fig.height = 6}
+plot(res_da, "p_shape")
+```
+
+## Multiple testing corrections
+
+None is applied by default. With `correction`, a method of
+`stats::p.adjust()`, each period's p-values are adjusted across the units
+tested in that period, the same family `sppt()` corrects for one
+comparison. Units are then flagged on the adjusted p-values (stored in
+`pvalue_adj_<period>`), so a unit is stable when no period survives the
+correction, and the indices, trends, shapes, maps and Jenks tables follow
+those flags. The error rate is controlled period by period, not over all
+periods at once, which would be far stricter. P-values are exact rather
+than mid-p under a correction. In the first against last comparison the
+sameness test is not reported.
+
+```{r correction}
+res_by <- sppt_longitudinal(vancouver_ct, group_col = "id",
+                            count_col = paste0("BNER", 2003:2025),
+                            correction = "BY", seed = 171717,
+                            verbose = FALSE, create_maps = FALSE,
+                            create_time_plot = FALSE)
+table(uncorrected = res$BNER_Shape_p, BY = res_by$BNER_Shape_p)
+```
+
+## Counts rather than shares
+
+`use_percentages = FALSE` tests each unit's count in each period against
+its count in the base period, rather than its share: given the unit's
+events in the two periods, the later count is binomial with probability
+1/2 under equal expected counts. The trends are then fitted to the counts.
+Residential burglary fell over the series, so many units decrease in count
+while keeping their share.
 
 ## Saving results
 
@@ -111,7 +203,7 @@ res <- sppt_longitudinal(
   map_format       = "tif",   # png, tif, eps, svg or pdf
   map_dpi          = 600,
   include_title    = FALSE,   # journals usually set their own captions
-  figure_prefix    = "AndresenFigure",  # AndresenFigure1.tif, ...
+  figure_prefix    = "Figure",  # Figure1.tif, Figure2.tif, ...
   export_time_plot = TRUE,    # time plot as PNG
   export_tables    = TRUE,    # S indices and Jenks tables as CSV
   export_results   = TRUE,    # the result itself
@@ -129,25 +221,25 @@ res <- sppt_longitudinal(
   group_col           = "id",
   count_col           = paste0("BNER", 2003:2025), # first = base period
   method              = "permutation", # or "bootstrap" (sppt 1.x)
-  pvalue_type         = "auto",     # mid-p
-  B                   = "auto",     # 4999 at alpha = 0.05; envelopes and
-                                    # bootstrap p-values only
+  pvalue_type         = "auto",     # mid-p; exact under a correction
+  B                   = "auto",     # envelopes and bootstrap p-values only
   seed                = NULL,       # set for reproducible results
   alpha               = 0.05,       # unit-level significance level
+  correction          = "none",     # or "BY", "BH", ...; within each period
   sameness_tau        = 0.05,       # sameness test, first vs last period
   similarity          = NULL,       # S_D, first vs last; on for permutation
   similarity_level    = 0.95,       # S_D, bootstrap p-values only
-  clusters            = TRUE,       # cluster test, first vs last period
+  clusters            = TRUE,       # cluster tests: first vs last, Shape_p
   cluster_rule        = "one_gap",  # or "contiguous"
-  cluster_nsim        = 999,        # null draws for the cluster test
+  cluster_nsim        = 999,        # null draws for the cluster tests
   calculate_pvalues   = TRUE,       # p-value results
   calculate_ci        = FALSE,      # TRUE adds the envelope results
   conf_level          = 0.85,       # envelope level; about alpha = 0.05
   fix_base            = FALSE,      # TRUE = treat the base shares as known
-  use_percentages     = TRUE,       # shares (0-100) rather than counts
+  use_percentages     = TRUE,       # shares rather than counts
   prefix              = NULL,       # output prefix; NULL derives "BNER_"
   min_zero_streak     = 3,          # final zero periods for sustained zero
-  trend_type          = "linear",   # or "quadratic" (4+ periods)
+  trend_type          = "quadratic", # or "linear"
   trend_alpha         = 0.05,       # significance level of trend fits
   jenks               = "optimal",  # or a fixed number of classes
   jenks_gvf_threshold = 0.05,       # GVF stopping rule for "optimal"
@@ -169,8 +261,61 @@ res <- sppt_longitudinal(
 )
 ```
 
+## Maps
+
+With `create_maps = TRUE` (the default) the function prints up to 11
+p-value maps and stores them on the result. The `"p_first_last"` map shows
+the units flagged between the first and last periods, and the `"p_shape"`
+map the trend shapes, each with clusters beyond chance outlined. The
+quadratic maps exist only with `trend_type = "quadratic"`, and `"p_shape"`
+follows `trend_type`. `sppt_map()` redraws any of them with a different
+layout; its help page lists the map names.
+
+```{r map}
+names(sppt_map(res))
+sppt_map(res, "p_trend")
+```
+
+The built-in layout places categorical legends inside the panel at the top
+left, which suits Vancouver. For a study area with a different shape, move
+them, and drop the title for a paper:
+
+```{r map-custom}
+sppt_map(res, "p_shape", legend_position = "bottom",
+         north_arrow = "tl", scale_bar = "br", title = FALSE)
+```
+
+The time plot (`create_time_plot = TRUE`) shows total events per period.
+`vignette("sppt")` shows how to enlarge the legend and save a map at print
+resolution.
+
+## Bootstrap p-values and envelopes
+
+`method = "bootstrap"` gives the bootstrap p-values of versions 1.x and
+Andresen (2026), and reproduces their results. As in `sppt()`, the
+bootstrap is calibrated only when the two patterns compared are of similar
+size, within about 2:1, which a long series with falling totals can
+exceed. `B = "auto"` chooses the number of replicates, raising it under a
+correction so that the smallest attainable p-value, 1/(B + 1), can survive
+it among all units.
+
+With `calculate_ci = TRUE` (off by default, as in `sppt()`) a second set of
+**envelope** results is added, from bootstrap confidence intervals: a unit
+is stable when all its intervals overlap. These come with their
+own columns (`_L` and `_U`), indices, trend tables and maps, and the time
+plot shows the summed envelopes. They do not depend on `method`, and with
+`method = "bootstrap"` they reproduce version 1.1.0 in full.
+
+```{r envelope, eval = FALSE}
+res_env <- sppt_longitudinal(vancouver_ct, group_col = "id",
+                             count_col = paste0("BNER", 2003:2025),
+                             method = "bootstrap", calculate_ci = TRUE,
+                             seed = 171717)
+```
+
 ## Reference
 
 Andresen, M.A. (2026). Testing longitudinal change in spatial distributions
 and patterns: An extension of the spatial point pattern test. *Annals of the
 American Association of Geographers*, in press.
+<doi:10.1080/24694452.2026.2733304>
