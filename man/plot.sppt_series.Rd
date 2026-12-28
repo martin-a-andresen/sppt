@@ -2,12 +2,22 @@
 % Please edit documentation in R/sppt_series.R
 \name{plot.sppt_series}
 \alias{plot.sppt_series}
-\title{Plot units' series with the simultaneous band}
+\title{Plot a series SPPT result: units' series or the map of classes}
 \usage{
-\method{plot}{sppt_series}(x, units = NULL, max_units = 12L, ncol = NULL, ...)
+\method{plot}{sppt_series}(
+  x,
+  which = c("series", "class"),
+  units = NULL,
+  max_units = 12L,
+  ncol = NULL,
+  ...
+)
 }
 \arguments{
 \item{x}{A result of \code{\link[=sppt_series]{sppt_series()}}.}
+
+\item{which}{\code{"series"} (default) for the units' series, or \code{"class"}
+for the map of classes.}
 
 \item{units}{Unit ids (values of \code{group_col}) to draw. \code{NULL} (default)
 draws units that changed or have a significant part (not \code{"stable"}),
@@ -18,13 +28,20 @@ first \code{max_units} are drawn with a warning.}
 
 \item{ncol}{Columns of panels. Default chosen by \code{\link[ggplot2:facet_wrap]{ggplot2::facet_wrap()}}.}
 
-\item{...}{Unused.}
+\item{...}{With \code{which = "class"}, layout arguments passed to
+\code{\link[=sppt_map]{sppt_map()}} (\code{legend_position}, \code{north_arrow}, \code{scale_bar}, \code{crs},
+\code{title}); otherwise unused.}
 }
 \value{
 A \code{ggplot} object, invisibly; it is also printed.
 }
 \description{
-Draws, for selected units, the observed counts by period against the
+With \code{which = "class"}, draws the map of classes (an \code{sf} result only),
+with clusters of increasing units beyond chance outlined solid and
+clusters of decreasing units dashed; layout arguments in \code{...} go to
+\code{\link[=sppt_map]{sppt_map()}}.
+
+With \code{which = "series"} (default), draws, for selected units, the observed counts by period against the
 counts expected under a constant share (\eqn{n_i q_t}), with the
 simultaneous band: the expected count plus or minus \code{band_crit}
 standard deviations in every period, so that under the null all periods

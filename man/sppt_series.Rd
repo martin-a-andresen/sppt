@@ -13,12 +13,17 @@ sppt_series(
   correction = "none",
   route = c("auto", "exact", "monte_carlo"),
   asymptotic = c(contrast = 50, omnibus = 500),
+  trend_type = c("quadratic", "linear"),
   episode_share = 0.6,
   max_support = 2e+05,
   R = 9999L,
   R_max = 1e+07,
   jenks = "optimal",
   jenks_gvf_threshold = 0.05,
+  clusters = TRUE,
+  cluster_rule = c("one_gap", "contiguous"),
+  cluster_nsim = 999L,
+  create_maps = TRUE,
   seed = NULL,
   prefix = NULL,
   verbose = TRUE
@@ -38,7 +43,7 @@ order.}
 used for the classification and the correction. \code{"auto"} uses mid-p
 values without a correction and exact p-values with one.}
 
-\item{correction}{Multiple testing correction of the omnibus p-values: a
+\item{correction}{Multiple testing correction of the combined p-values: a
 method of \code{\link[stats:p.adjust]{stats::p.adjust()}} (\code{"BY"}, \code{"BH"}, \code{"bonferroni"},
 \code{"holm"}, \code{"hochberg"}, \code{"hommel"}) or \code{"none"} (default).}
 
@@ -49,6 +54,11 @@ Details.}
 distribution for the contrasts and the chi-square for the omnibus and
 the residual: a vector \code{c(contrast = 50, omnibus = 500)} (default).
 \code{NULL} or \code{FALSE} turns the asymptotic p-values off.}
+
+\item{trend_type}{\code{"quadratic"} (default) or \code{"linear"}: the trends
+read in the classification, as in \code{\link[=sppt_longitudinal]{sppt_longitudinal()}}. With
+\code{"linear"} only the linear contrast gives a trend, so there are no
+curved trends, peaks or dips; the omnibus and band tests are unchanged.}
 
 \item{episode_share}{Smallest share of the omnibus statistic carried by
 the period of the largest standardized residual for a unit with a
@@ -72,6 +82,21 @@ stopping rule, or an integer of at least 2 to fix it, as in
 classes are added until the GVF improves by less than this. Default
 0.05.}
 
+\item{clusters}{Logical. Run the cluster test of \code{\link[=sppt]{sppt()}} on the map of
+increasing and decreasing units (needs an \code{sf} object with polygons or
+lines). Default \code{TRUE}.}
+
+\item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: which units
+can join a cluster, as in \code{\link[=sppt]{sppt()}}.}
+
+\item{cluster_nsim}{Integer. Null draws for the cluster test. Default
+\code{999}.}
+
+\item{create_maps}{Logical. Draw and print the map of classes (an \code{sf}
+object only). Default \code{TRUE}. The map is stored in
+\code{attr(x, "sppt_maps")}; redraw it with \code{\link[=sppt_map]{sppt_map()}} or
+\code{plot(x, "class")}.}
+
 \item{seed}{Optional random seed for the Monte Carlo route.}
 
 \item{prefix}{Prefix for the output columns. \code{NULL} (default) derives it
@@ -86,16 +111,20 @@ over the series), \code{route} (of the omnibus p-value: \code{"exact"},
 \code{max_resid}, \code{max_period}, \code{max_share} (the share of the omnibus
 statistic in \code{max_period}), exact and mid p-values for the omnibus,
 linear, quadratic, residual and maximum statistics (\code{p_omnibus},
-\code{p_omnibus_mid}, ...), \code{p_omnibus_adj} (with a correction only), the
+\code{p_omnibus_mid}, ...), the combined p-value (\code{p_combined},
+\code{p_combined_mid}) and \code{p_combined_adj} (with a correction only), the
 simultaneous band critical value \code{band_crit} (the 1 - \code{alpha} quantile
 of \eqn{M} under the null), \code{category}, \code{curve}, \code{turning_period},
 \code{episode_period}, and the Jenks class of the first period's count
 (\code{jenks_level}, \code{jenks_min}, \code{jenks_max}, \code{baseline_interval}), as in
-\code{\link[=sppt_longitudinal]{sppt_longitudinal()}}. The table of classes by Jenks class is in the
+\code{\link[=sppt_longitudinal]{sppt_longitudinal()}}, and, with the cluster test, \code{trend_cluster}
+(the cluster beyond chance a unit belongs to, \code{NA} otherwise). The
+table of classes by Jenks class is in the
 \code{"series"} attribute (\code{class_by_jenks}) and is printed.
 Attributes: \code{"series"} with the study-area totals, \eqn{q}, the
-contrast scores and the settings, and \code{"std_residuals"}, the
-units-by-periods matrix of standardized residuals.
+contrast scores, the settings and the cluster test
+(\code{trend_clusters}), \code{"std_residuals"}, the units-by-periods matrix of
+standardized residuals, and, with \code{create_maps = TRUE}, \code{"sppt_maps"}.
 }
 \description{
 Tests, for each unit, whether its share of the study area's events stayed
@@ -173,8 +202,18 @@ be no worse; with unusual totals (a sharp one-period shock, for example),
 route of each unit's omnibus p-value is recorded.
 
 \strong{Multiple testing.} No correction is applied by default. \code{correction}
-applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}} to the omnibus p-values of the
-tested units, in \code{p_omnibus_adj}. Under a correction, the Monte Carlo
+applies a method of \code{\link[stats:p.adjust]{stats::p.adjust()}} to one p-value per tested unit,
+the combined p-value \code{p_combined} (reported with or without a
+correction), in \code{p_combined_adj}. The combined statistic is the smaller of
+the omnibus and the linear contrast p-values (read from the chi-square
+and normal references), and its p-value is the null probability of a
+combined statistic at least as extreme, from the same exact or simulated
+null as the other statistics, so it is valid whatever the accuracy of
+those references. The omnibus alone has little power against a falling
+share when the study area's totals fall steeply, because a falling share
+moves a unit's events into the busy early periods; the linear contrast
+does not have this weakness, and the combined p-value keeps the power of
+both at the cost of one test per unit. Under a correction, the Monte Carlo
 floor \eqn{1/(R + 1)} can stop units from passing the smallest threshold
 of the procedure (\eqn{\alpha/m} for \code{"BH"}, \eqn{\alpha/(m H_m)} for
 \code{"BY"}, with \eqn{m} tests). Units at the floor are therefore simulated
@@ -216,7 +255,7 @@ this.}
 \item{\code{"no events"}}{Zero events in every period; not tested.}
 }
 Each part is read at \code{alpha}, uncorrected. Under a correction, only units
-whose adjusted omnibus p-value is at most \code{alpha} are classified; other
+whose adjusted combined p-value is at most \code{alpha} are classified; other
 units are \code{"stable"}. The classes describe the series; a quadratic fits
 some shapes poorly, so check them against \code{\link[=plot.sppt_series]{plot.sppt_series()}}. Known
 misreadings: peaks and dips are missed when the first or last period
@@ -228,6 +267,22 @@ Because the classes are read from several uncorrected tests, about 15 per
 cent of units with a constant share get a class other than \code{"stable"} at
 \code{alpha = 0.05} in simulations under Vancouver's burglary totals.
 
+With \code{trend_type = "linear"}, only the linear contrast is read as a
+trend: peaks, dips and curved trends are not classed, and units with a
+significant omnibus and no linear trend or episode are stable but
+volatile.
+
+\strong{Clusters.} With \code{clusters = TRUE} and polygon or line geometry, the
+cluster test of \code{\link[=sppt]{sppt()}} (Andresen 2027) is run on the map of classes:
+increasing units against decreasing units, with every other tested unit
+unflagged. Clusters of increasing units, and of decreasing units, larger
+than chance would form are outlined on the map (solid and dashed) and
+recorded in \code{trend_cluster}. The test's chance ceiling flags a share
+\code{alpha} of units at random; in simulations under Vancouver's burglary
+totals with a constant share, about that share of units was classed
+increasing or decreasing. Under a correction fewer are, so the ceiling is
+conservative.
+
 \strong{Scope.} The test is on shares: a change shared proportionally by the
 whole study area leaves every share unchanged and is not detected. The
 study area's totals by period are returned with the result.
@@ -236,9 +291,11 @@ study area's totals by period are returned with the result.
 # Census tracts over ten years (fewer Monte Carlo draws to keep the
 # example quick; keep the default R for real analyses)
 o <- sppt_series(vancouver_ct, group_col = "id",
-                  count_col = paste0("BNER", 2016:2025), R = 999, seed = 1)
+                  count_col = paste0("BNER", 2016:2025), R = 999, seed = 1,
+                  create_maps = FALSE)
 head(o[, c("id", "BNER_n", "BNER_category", "BNER_p_omnibus_mid")])
 plot(o, max_units = 4)
+plot(o, "class")
 }
 \references{
 Andresen, M.A. (2027). Properties of the spatial point pattern test:

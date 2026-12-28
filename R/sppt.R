@@ -175,9 +175,11 @@
 #'
 #' **Cluster sizes.** Below the cluster test, a table gives the size the
 #' k-th largest cluster needs to be beyond chance (the 95th percentile of
-#' the k-th largest chance cluster, for k = 1 to 6) beside the observed
-#' sizes. k clusters are beyond chance when the k largest all reach their
-#' size; the rows are not adjusted for each other.
+#' the k-th largest chance cluster) beside the observed sizes, for k = 1
+#' to at least 6 and up to the number of observed clusters, so the number
+#' of clusters beyond chance is not limited. k clusters are beyond chance
+#' when the k largest reach their sizes for every number of clusters up to
+#' k; the rows are not adjusted for each other. See [sppt_clusters()].
 #'
 #' **Relation to published descriptions.** The original test (Andresen 2009)
 #' compared confidence intervals only; p-values, the sameness, arrangement

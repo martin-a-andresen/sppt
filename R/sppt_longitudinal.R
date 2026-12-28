@@ -42,6 +42,35 @@
 #' bootstrap p-values the sameness test is not reported with
 #' `fix_base = TRUE`.
 #'
+#' **Trend clusters.** With p-values and `clusters = TRUE`, the same
+#' cluster test is run on the map of `Shape_p`: increasing units against
+#' decreasing units, every other unit with events unflagged. Clusters of
+#' increasing units, and of decreasing units, larger than chance would form
+#' are outlined on the `"p_shape"` map (solid and dashed), which follows
+#' `trend_type`. The test's chance ceiling flags a share `alpha` of units at
+#' random; in simulations under Vancouver's burglary totals with constant
+#' shares, fewer units than that were classed increasing or decreasing, so
+#' the ceiling is conservative.
+#'
+#' **Multiple testing.** No correction is applied by default, as in
+#' [sppt()]. With `correction`, a method of [stats::p.adjust()], each
+#' period's p-values are adjusted across the units tested in that period,
+#' the same family [sppt()] corrects for one comparison. Units are then
+#' flagged on the adjusted p-values, so a unit is stable when no period
+#' survives the correction, and the indices, trends, `Shape_p`, maps and
+#' Jenks tables follow those flags. `"BY"` controls the false discovery rate
+#' within each period under any dependence between units. The error rate
+#' is controlled period by period, not over all periods at once. The
+#' two-period check of a peak or dip, applied to units already classed as
+#' changed, stays at `alpha`. In the first against last comparison the
+#' units are flagged on adjusted p-values, the S index counts those flags,
+#' the cluster test uses them, and the sameness test is not reported;
+#' \eqn{S_D} uses the raw p-values. Permutation p-values are exact by
+#' default under a correction (`pvalue_type = "auto"`), because mid-p
+#' values are not valid p-values. With bootstrap p-values, `B = "auto"`
+#' raises `B` so that the smallest attainable p-value, \eqn{1/(B + 1)},
+#' can survive the correction among all units, which can need much memory.
+#'
 #' Trends are ordinary least squares fits of each unit's share (or count)
 #' on time, linear or quadratic, tested at `trend_alpha`. Units are also
 #' grouped into Jenks natural-breaks classes of their base-period count, and
@@ -53,8 +82,13 @@
 #' @param method `"permutation"` (default) or `"bootstrap"`: how the
 #'   period p-values are computed (see Description). `"bootstrap"`
 #'   reproduces sppt 1.x and Andresen (2026).
-#' @param pvalue_type `"auto"` (default, mid-p), `"mid"` or `"exact"`: the
-#'   permutation p-value. Ignored for bootstrap p-values.
+#' @param pvalue_type `"auto"` (default), `"mid"` or `"exact"`: the
+#'   permutation p-value. `"auto"` uses mid-p values without a correction
+#'   and exact p-values with one. Ignored for bootstrap p-values.
+#' @param correction Character. Multiple testing correction of each
+#'   period's p-values across units, a method of [stats::p.adjust()]:
+#'   `"none"` (default), `"BY"`, `"BH"`, `"bonferroni"`, `"holm"`,
+#'   `"hochberg"` or `"hommel"`. See Multiple testing in Description.
 #' @param B `"auto"` (default) or an integer of at least 99: the number of
 #'   bootstrap replicates for each period, for the envelopes
 #'   (`calculate_ci = TRUE`) and, with `method = "bootstrap"`, the p-values.
@@ -80,8 +114,9 @@
 #'   probability that a retest of the redistributed patterns gives
 #'   \eqn{S \ge 1 - \alpha}. Default 0.95.
 #' @param clusters Logical. Run the cluster test for the first against the
-#'   last period and outline clusters beyond chance on the `"p_first_last"`
-#'   map. Requires polygon geometry. Default `TRUE`.
+#'   last period, and on the map of `Shape_p` trends, and outline clusters
+#'   beyond chance on the `"p_first_last"` and `"p_shape"` maps. Requires
+#'   polygon or line geometry. Default `TRUE`.
 #' @param prefix Character or `NULL`. Prefix for the output column names, so
 #'   that results for several crime types can sit in one object. `NULL`
 #'   (default) derives it from `count_col`, for example `"BNER_"`.
@@ -105,8 +140,10 @@
 #'   recommended for standard use. Default `FALSE`.
 #' @param min_zero_streak Integer. Number of final periods with no events
 #'   that, after earlier events, mark a unit as a sustained zero. Default `3`.
-#' @param trend_type Character. `"linear"` (default) or `"quadratic"`. A
-#'   quadratic trend needs four or more periods.
+#' @param trend_type Character. `"quadratic"` (default) or `"linear"`, as
+#'   in [sppt_series()]. A quadratic trend needs four or more periods; with
+#'   three, the linear trend is used. Versions before 2.0.0 defaulted to
+#'   `"linear"`.
 #' @param trend_alpha Numeric in (0, 1). Significance level for the trend
 #'   regressions; independent of `alpha`. Default `0.05`.
 #' @param jenks `"optimal"` (default) to choose the number of Jenks classes
@@ -141,7 +178,9 @@
 #'
 #' @return An `sf` object of class `sppt_long_result` containing the
 #'   columns of `data` plus, for each period, `pvalue_<count_col>` (`NA` for
-#'   the base period) and, with `calculate_ci = TRUE`, `<count_col>_L` and
+#'   the base period), with a `correction` `pvalue_adj_<count_col>` (the
+#'   adjusted p-values, on which units are flagged), and, with
+#'   `calculate_ci = TRUE`, `<count_col>_L` and
 #'   `<count_col>_U` (envelope bounds). Unit-level results are named with
 #'   `prefix`; the envelope versions appear only with `calculate_ci = TRUE`:
 #' \describe{
@@ -161,8 +200,9 @@
 #'   \item{`Quad_R2`, `Quad_b0`, `Quad_bt`, `Quad_bt2`, `Quad_Sig`}{Quadratic
 #'     fit and the sign of a significant quadratic term (quadratic only).}
 #'   \item{`Shape`, `Curve`, `Turning`}{The shape of the unit's series, from
-#'     the turning point of the fitted quadratic (with `trend_type =
-#'     "quadratic"`). `Shape` is `"increasing"`, `"decreasing"`, `"peak"`,
+#'     the turning point of the fitted quadratic with `trend_type =
+#'     "quadratic"`, or from the linear fit alone with `trend_type =
+#'     "linear"` (then no peaks, dips or curves). `Shape` is `"increasing"`, `"decreasing"`, `"peak"`,
 #'     `"dip"`, `"volatile"` (changed, with no trend or curve), `"stable"`
 #'     or `"no events"` (zero in every period). With a significant quadratic
 #'     term, a turn at a period strictly inside the series is a peak or dip
@@ -188,6 +228,9 @@
 #'     unit flagged with a higher / lower share in the last period, 0 not
 #'     flagged, `NA` empty in both; and the cluster beyond chance the unit
 #'     belongs to (cluster test only).}
+#'   \item{`Shape_p_cluster`}{The cluster of increasing, or of decreasing,
+#'     units (`Shape_p`) beyond chance that the unit belongs to (cluster
+#'     test only).}
 #' }
 #' The comparison of the first and last periods is stored as
 #' `attr(x, "first_last")`: the robust S index, its sameness test, the
@@ -195,7 +238,8 @@
 #' \eqn{S_D} (see [sppt()] and [sppt_similarity()]).
 #' The S indices, Jenks breaks, trend tables and p-value matrix are stored as
 #' attributes (for example `attr(x, "si_overlap_p")`,
-#' `attr(x, "interval_table_p_linear")`, `attr(x, "pvalue_matrix")`, and
+#' `attr(x, "interval_table_p_linear")`, `attr(x, "pvalue_matrix")` (and
+#' `attr(x, "pvalue_adj_matrix")` with a correction), and
 #' with `calculate_ci = TRUE` `attr(x, "s_index_overlap")` and
 #' `attr(x, "interval_table_linear")`). With
 #' `create_maps = TRUE` the maps are stored as a named list of `ggplot`
@@ -242,6 +286,7 @@ sppt_longitudinal <- function(data,
                               B                   = "auto",
                               seed                = NULL,
                               alpha               = 0.05,
+                              correction          = "none",
                               sameness_tau        = 0.05,
                               similarity          = NULL,
                               similarity_level    = 0.95,
@@ -256,7 +301,7 @@ sppt_longitudinal <- function(data,
                               use_percentages     = TRUE,
                               prefix              = NULL,
                               min_zero_streak     = 3L,
-                              trend_type          = "linear",
+                              trend_type          = "quadratic",
                               trend_alpha         = 0.05,
                               jenks               = "optimal",
                               jenks_gvf_threshold = 0.05,
@@ -295,7 +340,22 @@ sppt_longitudinal <- function(data,
   pvalue_type  <- match.arg(pvalue_type)
   cluster_rule <- match.arg(cluster_rule)
   perm   <- method == "permutation"
-  p_type <- if (pvalue_type == "auto") "mid" else pvalue_type
+  valid_corrections <- c("none", "BY", "BH", "bonferroni", "holm",
+                         "hochberg", "hommel")
+  if (!is.character(correction) || length(correction) != 1L ||
+      !correction %in% valid_corrections)
+    stop("`correction` must be one of: ",
+         paste(valid_corrections, collapse = ", "), ".", call. = FALSE)
+  corrected <- correction != "none"
+  # Permutation p-value type: mid-p without a correction, exact with one,
+  # as in sppt()
+  p_type <- if (pvalue_type == "auto")
+    (if (corrected) "exact" else "mid") else pvalue_type
+  if (perm && calculate_pvalues && corrected && p_type == "mid")
+    warning("Mid-p values are not valid p-values, so the ",
+            "correction's error control is not guaranteed; use ",
+            "pvalue_type = \"auto\" or \"exact\" with a correction.",
+            call. = FALSE)
   # S_D for first vs last: on by default under permutation p-values (fast,
   # exact), off under bootstrap p-values (extra bootstraps)
   if (is.null(similarity)) similarity <- perm
@@ -328,9 +388,21 @@ sppt_longitudinal <- function(data,
   if (is.character(B) && length(B) == 1L && identical(tolower(B), "auto")) {
     if (!is.numeric(alpha) || length(alpha) != 1L || alpha <= 0 || alpha >= 1)
       stop("`alpha` must be a single numeric value in (0, 1).", call. = FALSE)
-    B <- choose_B(alpha, nrow(data))$B
+    # Under a correction, bootstrap p-values need 1/(B + 1) small enough to
+    # survive it, as in sppt(); the number of units bounds the tests per
+    # period
+    B <- choose_B(alpha, nrow(data),
+                  if (perm || !calculate_pvalues) "none" else correction)$B
   } else if (!is.numeric(B) || length(B) != 1L || is.na(B) || B < 99) {
     stop("`B` must be \"auto\" or a single integer >= 99.", call. = FALSE)
+  } else if (!perm && calculate_pvalues && corrected) {
+    B_corr <- choose_B(alpha, nrow(data), correction)$B_correction
+    if (B < B_corr)
+      warning(sprintf(paste0(
+        "With correction = \"%s\" and %d units, no unit can be flagged ",
+        "unless B >= %d: the smallest attainable p-value, 1/(B + 1), is too ",
+        "large to survive the correction. Use B = \"auto\"."),
+        correction, nrow(data), B_corr), call. = FALSE)
   }
   B <- as.integer(B)
   # One n x B matrix is kept per period for bootstrap p-values
@@ -355,7 +427,7 @@ sppt_longitudinal <- function(data,
       trend_alpha <= 0 || trend_alpha >= 1)
     stop("`trend_alpha` must be a single numeric value in (0, 1).",
          call. = FALSE)
-  trend_type <- match.arg(trend_type, c("linear", "quadratic"))
+  trend_type <- match.arg(trend_type, c("quadratic", "linear"))
   if (!identical(jenks, "optimal") &&
       !(is.numeric(jenks) && length(jenks) == 1L && jenks >= 2 &&
         jenks == round(jenks)))
@@ -667,6 +739,9 @@ sppt_longitudinal <- function(data,
                             if (p_type == "mid") "mid-p" else "exact p"),
                 count_col[1]))
     say(sprintf("Alpha  : %.4g\n", alpha))
+    if (corrected)
+      say(sprintf("Correction: %s, across units within each period\n",
+                  correction))
     say(sprintf("Units  : %d  |  Periods: %d%s\n\n", N, T_,
                 if (perm) "" else sprintf("  |  B: %d", B)))
     say(sprintf("  %-15s  %10s  %8s  %8s\n", "Period", "lambda_min", "<1.5",
@@ -746,13 +821,29 @@ sppt_longitudinal <- function(data,
     for (t in seq_len(T_))
       result[[paste0("pvalue_", count_col[t])]] <- pvalue_matrix[, t]
 
+    # Under a correction each period's p-values are adjusted across the
+    # units tested in that period, as sppt() adjusts one comparison, and
+    # units are flagged on the adjusted values
+    p_flag <- pvalue_matrix
+    padj_matrix <- NULL
+    if (corrected) {
+      padj_matrix <- pvalue_matrix
+      for (t in 2:T_) {
+        ok_t <- !is.na(pvalue_matrix[, t])
+        padj_matrix[ok_t, t] <- stats::p.adjust(pvalue_matrix[ok_t, t],
+                                                method = correction)
+      }
+      p_flag <- padj_matrix
+      for (t in 2:T_)
+        result[[paste0("pvalue_adj_", count_col[t])]] <- padj_matrix[, t]
+    }
+
     say("========================================================================\n")
     say(sprintf("  %-15s  %10s  %12s\n", "Period", "N_events",
-                "Sig (p<=alpha)"))
+                if (corrected) "Sig (adj p<=alpha)" else "Sig (p<=alpha)"))
     say("  ", paste(rep("-", 42), collapse = ""), "\n", sep = "")
     for (t in seq_len(T_)) {
-      n_sig <- if (t == 1) NA else sum(pvalue_matrix[, t] <= alpha,
-                                       na.rm = TRUE)
+      n_sig <- if (t == 1) NA else sum(p_flag[, t] <= alpha, na.rm = TRUE)
       say(sprintf("  %-15s  %10s  %12s\n", count_col[t],
                   format(totals_vec[t], big.mark = ","),
                   if (is.na(n_sig)) "(baseline)" else as.character(n_sig)))
@@ -762,8 +853,7 @@ sppt_longitudinal <- function(data,
     # P-value analogues of the envelope variables
     is_sig <- matrix(0L, nrow = N, ncol = T_)
     for (t in 2:T_)
-      is_sig[, t] <- as.integer(!is.na(pvalue_matrix[, t]) &
-                                  pvalue_matrix[, t] <= alpha)
+      is_sig[, t] <- as.integer(!is.na(p_flag[, t]) & p_flag[, t] <= alpha)
     result[[pv("intervals_overlap_p")]]      <- as.integer(rowSums(is_sig) == 0)
     # Shares are over the T - 1 test periods: the base period is never
     # compared with itself, so it is left out of the denominator.
@@ -907,12 +997,24 @@ sppt_longitudinal <- function(data,
                        B = B, method = method, p_type = p_type,
                        geom = if (isTRUE(clusters)) data else NULL,
                        cluster_rule = cluster_rule,
-                       cluster_nsim = cluster_nsim)
+                       cluster_nsim = cluster_nsim,
+                       correction = correction)
   if (!is.null(first_last)) {
     result[[pv("fl_dir")]] <- first_last$dir
     if (!is.null(first_last$cluster_id))
       result[[pv("fl_cluster")]] <- first_last$cluster_id
   }
+
+  # Clusters of increasing and of decreasing units (Shape_p) beyond chance,
+  # with the cluster test of sppt()
+  shape_cl <- if (calculate_pvalues && isTRUE(clusters))
+    trend_clusters(data, result[[pv("Shape_p")]], alpha,
+                   rule = cluster_rule, nsim = cluster_nsim,
+                   corrected = corrected)
+  if (!is.null(shape_cl$cluster_id))
+    result[[pv("Shape_p_cluster")]] <- shape_cl$cluster_id
+  if (!is.null(shape_cl))
+    shape_cl <- shape_cl[intersect(names(shape_cl), c("summary", "note"))]
 
   # ---------------------------------------------------------------------------
   # Console report
@@ -929,6 +1031,19 @@ sppt_longitudinal <- function(data,
       calculate_ci = calculate_ci)
   if (verbose && !is.null(first_last))
     say(first_last_lines(first_last))
+  if (verbose && calculate_pvalues) {
+    sh_tb <- table(factor(result[[pv("Shape_p")]],
+                          c("stable", "increasing", "decreasing", "peak",
+                            "dip", "volatile", "no events")))
+    if (trend_type != "quadratic") sh_tb <- sh_tb[!names(sh_tb) %in%
+                                                    c("peak", "dip")]
+    say(paste0(rule_line("="), sprintf("Trend shapes (Shape_p, %s)\n",
+                                       trend_type), rule_line("="),
+               field_lines("Shape_p", paste(sprintf("%s: %d", names(sh_tb),
+                                                    as.integer(sh_tb)),
+                                            collapse = ", ")),
+               trend_cluster_lines(shape_cl), rule_line("="), "\n"))
+  }
 
   # ---------------------------------------------------------------------------
   # Export tables
@@ -966,6 +1081,7 @@ sppt_longitudinal <- function(data,
   attr(result, "trend_type")            <- trend_type
   if (calculate_pvalues) {
     attr(result, "pvalue_matrix") <- pvalue_matrix
+    if (corrected) attr(result, "pvalue_adj_matrix") <- padj_matrix
     attr(result, "alpha")         <- alpha
     for (nm in names(si_p$all))
       attr(result, paste0("si_", nm, "_p")) <- unname(si_p$all[[nm]])
@@ -975,12 +1091,14 @@ sppt_longitudinal <- function(data,
     attr(result, "interval_table_p_linear") <- it_p$linear
     attr(result, "interval_table_p_quad")   <- it_p$quad
     attr(result, "first_last")              <- first_last
+    attr(result, "shape_clusters")          <- shape_cl
   }
   attr(result, "sppt_long_meta") <- list(
     prefix = prefix, trend_type = trend_type, alpha = alpha,
     calculate_pvalues = calculate_pvalues, calculate_ci = calculate_ci,
     count_col = count_col,
     method = method, pvalue_type = if (perm) p_type else NULL,
+    correction = if (calculate_pvalues) correction else NULL,
     conf_level = if (calculate_ci) conf_level else NULL,
     trend_alpha = trend_alpha, B = if (run_boot) B else NULL,
     sameness_tau = sameness_tau,
@@ -1007,6 +1125,9 @@ sppt_longitudinal <- function(data,
           } else if (nm == "p_trend") {
             if (trend_type == "quadratic") "pmap9_quadratic_trends_p"
             else "pmap9_linear_trends_p"
+          } else if (nm == "p_shape") {
+            if (trend_type == "quadratic") "pmap11_quadratic_shapes_p"
+            else "pmap11_linear_shapes_p"
           } else {
             long_map_files[[nm]]
           }
@@ -1507,6 +1628,10 @@ summary.sppt_long_result <- function(object, ...) {
       "bootstrap p-values (sppt 1.x)" else
         paste0("permutation, ", if (identical(meta$pvalue_type, "exact"))
           "exact p-values" else "mid-p")))
+  if (isTRUE(meta$calculate_pvalues) && !is.null(meta$correction) &&
+      meta$correction != "none")
+    cat(field_lines("Correction", paste0(meta$correction,
+                                         ", across units within each period")))
   if (!is.null(meta$B)) {
     uses <- c(if (has_ci) "envelopes",
               if (meth == "bootstrap" && isTRUE(meta$calculate_pvalues))
@@ -1557,13 +1682,16 @@ summary.sppt_long_result <- function(object, ...) {
   }
   sp <- if (isTRUE(meta$calculate_pvalues)) shape_text("Shape_p")
   if (!is.null(sp)) cat(field_lines("Shape_p", sp))
+  if (!is.null(sp)) cat(trend_cluster_lines(attr(object, "shape_clusters")))
   shape_jt <- NULL
   if (!is.null(sp) && !is.null(object[[col("baseline_interval")]])) {
     df_s <- if (inherits(object, "sf")) sf::st_drop_geometry(object) else
       as.data.frame(object)
     shape_jt <- class_by_jenks(df_s[[col("Shape_p")]], df_s[[col("Curve_p")]],
                                df_s[[col("baseline_interval")]],
-                               df_s[[cc[1]]], episodes = FALSE)
+                               df_s[[cc[1]]], episodes = FALSE,
+                               quadratic = identical(meta$trend_type,
+                                                     "quadratic"))
     cat(rule_line("-"))
     cat(sprintf("  Shape_p by Jenks class of %s\n", cc[1]))
     for (ln in class_by_jenks_lines(shape_jt)) cat("  ", ln, "\n", sep = "")
@@ -1598,7 +1726,8 @@ first_last_compare <- function(cnt_first, cnt_last, p_last, alpha, tau,
                                B = 4999L, method = "bootstrap",
                                p_type = "mid", geom = NULL,
                                cluster_rule = "one_gap",
-                               cluster_nsim = 999L) {
+                               cluster_nsim = 999L,
+                               correction = "none") {
   cnt_first[is.na(cnt_first)] <- 0
   cnt_last[is.na(cnt_last)]   <- 0
   perm <- method == "permutation"
@@ -1613,7 +1742,16 @@ first_last_compare <- function(cnt_first, cnt_last, p_last, alpha, tau,
     p_last <- pr$p
     att    <- pr$att[elig]
   }
-  flag <- elig & !is.na(p_last) & p_last <= alpha
+  # Under a correction the units are flagged on p-values adjusted across the
+  # units not empty in both periods, as in sppt(); S counts those flags and
+  # the sameness test is not reported. S_D uses the raw p-values.
+  corrected <- correction != "none"
+  p_flag <- p_last
+  if (corrected) {
+    ok_p <- elig & !is.na(p_last)
+    p_flag[ok_p] <- stats::p.adjust(p_last[ok_p], method = correction)
+  }
+  flag <- elig & !is.na(p_flag) & p_flag <= alpha
   n_el <- sum(elig)
   n_f  <- sum(flag)
   S    <- if (n_el > 0) 1 - n_f / n_el else NA_real_
@@ -1642,13 +1780,17 @@ first_last_compare <- function(cnt_first, cnt_last, p_last, alpha, tau,
 
   list(base_name = name_first, test_name = name_last, alpha = alpha,
        method = method, pvalue_type = if (perm) p_type else NULL,
+       correction = correction,
        n_eligible = n_el, n_sig = n_f, s_index = S,
        n_up = sum(flag & up), n_down = sum(flag & down),
        dir = dir,
        cluster_id = if (!is.null(cl)) cl$significant,
        clusters = if (!is.null(cl)) cluster_summary(cl, dir),
        cluster_note = cl_note,
-       sameness = if (n_el > 0 && (perm || !fix_base))
+       sameness_note = if (corrected && n_el > 0)
+         paste("not reported: under a correction the number of units",
+               "flagged by chance no longer follows from the unit tests"),
+       sameness = if (n_el > 0 && !corrected && (perm || !fix_base))
          sppt_sameness(S, n_f, n_el, alpha, tau = tau,
                        flag_rates = att),
        similarity = if (similarity && n_el > 0 && ok) {
@@ -1674,6 +1816,8 @@ first_last_lines <- function(fl, rule = TRUE) {
                      rule_line("=")) else "",
     field_lines("Periods", sprintf("%s (base) against %s", fl$base_name,
                                    fl$test_name)),
+    if (!is.null(fl$correction) && fl$correction != "none")
+      field_lines("Correction", fl$correction) else "",
     field_lines("Robust S", sprintf("%.4f (%d of %d units differ)",
                                     fl$s_index, fl$n_sig, fl$n_eligible)),
     field_lines("", sprintf("%d units %s > %s", fl$n_up, fl$test_name,
@@ -1685,6 +1829,8 @@ first_last_lines <- function(fl, rule = TRUE) {
     out <- paste0(out, cluster_lines(fl$clusters, fl$base_name, fl$test_name))
   if (!is.null(fl$cluster_note))
     out <- paste0(out, field_lines("Clusters", fl$cluster_note))
+  if (!is.null(fl$sameness_note))
+    out <- paste0(out, field_lines("Sameness", fl$sameness_note))
   sm <- fl$sameness
   if (!is.null(sm) && !is.na(sm$p_value))
     out <- paste0(out, field_lines("Sameness", sprintf(

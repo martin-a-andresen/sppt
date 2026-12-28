@@ -13,6 +13,7 @@ sppt_longitudinal(
   B = "auto",
   seed = NULL,
   alpha = 0.05,
+  correction = "none",
   sameness_tau = 0.05,
   similarity = NULL,
   similarity_level = 0.95,
@@ -26,7 +27,7 @@ sppt_longitudinal(
   use_percentages = TRUE,
   prefix = NULL,
   min_zero_streak = 3L,
-  trend_type = "linear",
+  trend_type = "quadratic",
   trend_alpha = 0.05,
   jenks = "optimal",
   jenks_gvf_threshold = 0.05,
@@ -62,8 +63,9 @@ which is used to label the time axis.}
 period p-values are computed (see Description). \code{"bootstrap"}
 reproduces sppt 1.x and Andresen (2026).}
 
-\item{pvalue_type}{\code{"auto"} (default, mid-p), \code{"mid"} or \code{"exact"}: the
-permutation p-value. Ignored for bootstrap p-values.}
+\item{pvalue_type}{\code{"auto"} (default), \code{"mid"} or \code{"exact"}: the
+permutation p-value. \code{"auto"} uses mid-p values without a correction
+and exact p-values with one. Ignored for bootstrap p-values.}
 
 \item{B}{\code{"auto"} (default) or an integer of at least 99: the number of
 bootstrap replicates for each period, for the envelopes
@@ -82,6 +84,11 @@ draws, the arrangement and cluster tests).}
 \item{alpha}{Numeric in (0, 1). Significance level for flagging a unit.
 Default \code{0.05}, recommended as a general default.}
 
+\item{correction}{Character. Multiple testing correction of each
+period's p-values across units, a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}:
+\code{"none"} (default), \code{"BY"}, \code{"BH"}, \code{"bonferroni"}, \code{"holm"},
+\code{"hochberg"} or \code{"hommel"}. See Multiple testing in Description.}
+
 \item{sameness_tau}{Numeric in (0, 1). Significance level of the sameness
 test for the first against the last period. Default \code{0.05}.}
 
@@ -96,8 +103,9 @@ probability that a retest of the redistributed patterns gives
 \eqn{S \ge 1 - \alpha}. Default 0.95.}
 
 \item{clusters}{Logical. Run the cluster test for the first against the
-last period and outline clusters beyond chance on the \code{"p_first_last"}
-map. Requires polygon geometry. Default \code{TRUE}.}
+last period, and on the map of \code{Shape_p} trends, and outline clusters
+beyond chance on the \code{"p_first_last"} and \code{"p_shape"} maps. Requires
+polygon or line geometry. Default \code{TRUE}.}
 
 \item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: when flagged
 units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
@@ -138,8 +146,10 @@ that results for several crime types can sit in one object. \code{NULL}
 \item{min_zero_streak}{Integer. Number of final periods with no events
 that, after earlier events, mark a unit as a sustained zero. Default \code{3}.}
 
-\item{trend_type}{Character. \code{"linear"} (default) or \code{"quadratic"}. A
-quadratic trend needs four or more periods.}
+\item{trend_type}{Character. \code{"quadratic"} (default) or \code{"linear"}, as
+in \code{\link[=sppt_series]{sppt_series()}}. A quadratic trend needs four or more periods; with
+three, the linear trend is used. Versions before 2.0.0 defaulted to
+\code{"linear"}.}
 
 \item{trend_alpha}{Numeric in (0, 1). Significance level for the trend
 regressions; independent of \code{alpha}. Default \code{0.05}.}
@@ -197,7 +207,9 @@ summary and the maps.}
 \value{
 An \code{sf} object of class \code{sppt_long_result} containing the
 columns of \code{data} plus, for each period, \verb{pvalue_<count_col>} (\code{NA} for
-the base period) and, with \code{calculate_ci = TRUE}, \verb{<count_col>_L} and
+the base period), with a \code{correction} \verb{pvalue_adj_<count_col>} (the
+adjusted p-values, on which units are flagged), and, with
+\code{calculate_ci = TRUE}, \verb{<count_col>_L} and
 \verb{<count_col>_U} (envelope bounds). Unit-level results are named with
 \code{prefix}; the envelope versions appear only with \code{calculate_ci = TRUE}:
 \describe{
@@ -217,7 +229,7 @@ linear direction (1, -1, 0).}
 \item{\code{Quad_R2}, \code{Quad_b0}, \code{Quad_bt}, \code{Quad_bt2}, \code{Quad_Sig}}{Quadratic
 fit and the sign of a significant quadratic term (quadratic only).}
 \item{\code{Shape}, \code{Curve}, \code{Turning}}{The shape of the unit's series, from
-the turning point of the fitted quadratic (with \code{trend_type = "quadratic"}). \code{Shape} is \code{"increasing"}, \code{"decreasing"}, \code{"peak"},
+the turning point of the fitted quadratic with \code{trend_type = "quadratic"}, or from the linear fit alone with \code{trend_type = "linear"} (then no peaks, dips or curves). \code{Shape} is \code{"increasing"}, \code{"decreasing"}, \code{"peak"},
 \code{"dip"}, \code{"volatile"} (changed, with no trend or curve), \code{"stable"}
 or \code{"no events"} (zero in every period). With a significant quadratic
 term, a turn at a period strictly inside the series is a peak or dip
@@ -243,6 +255,9 @@ class of the base-period count, its bounds and label.}
 unit flagged with a higher / lower share in the last period, 0 not
 flagged, \code{NA} empty in both; and the cluster beyond chance the unit
 belongs to (cluster test only).}
+\item{\code{Shape_p_cluster}}{The cluster of increasing, or of decreasing,
+units (\code{Shape_p}) beyond chance that the unit belongs to (cluster
+test only).}
 }
 The comparison of the first and last periods is stored as
 \code{attr(x, "first_last")}: the robust S index, its sameness test, the
@@ -250,7 +265,8 @@ cluster test and, with \code{similarity = TRUE}, the degree of similarity
 \eqn{S_D} (see \code{\link[=sppt]{sppt()}} and \code{\link[=sppt_similarity]{sppt_similarity()}}).
 The S indices, Jenks breaks, trend tables and p-value matrix are stored as
 attributes (for example \code{attr(x, "si_overlap_p")},
-\code{attr(x, "interval_table_p_linear")}, \code{attr(x, "pvalue_matrix")}, and
+\code{attr(x, "interval_table_p_linear")}, \code{attr(x, "pvalue_matrix")} (and
+\code{attr(x, "pvalue_adj_matrix")} with a correction), and
 with \code{calculate_ci = TRUE} \code{attr(x, "s_index_overlap")} and
 \code{attr(x, "interval_table_linear")}). With
 \code{create_maps = TRUE} the maps are stored as a named list of \code{ggplot}
@@ -307,6 +323,35 @@ outlined on the \code{"p_first_last"} map. This summarises how far the pattern
 moved over the whole series; the trends describe how it got there. With
 bootstrap p-values the sameness test is not reported with
 \code{fix_base = TRUE}.
+
+\strong{Trend clusters.} With p-values and \code{clusters = TRUE}, the same
+cluster test is run on the map of \code{Shape_p}: increasing units against
+decreasing units, every other unit with events unflagged. Clusters of
+increasing units, and of decreasing units, larger than chance would form
+are outlined on the \code{"p_shape"} map (solid and dashed), which follows
+\code{trend_type}. The test's chance ceiling flags a share \code{alpha} of units at
+random; in simulations under Vancouver's burglary totals with constant
+shares, fewer units than that were classed increasing or decreasing, so
+the ceiling is conservative.
+
+\strong{Multiple testing.} No correction is applied by default, as in
+\code{\link[=sppt]{sppt()}}. With \code{correction}, a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}, each
+period's p-values are adjusted across the units tested in that period,
+the same family \code{\link[=sppt]{sppt()}} corrects for one comparison. Units are then
+flagged on the adjusted p-values, so a unit is stable when no period
+survives the correction, and the indices, trends, \code{Shape_p}, maps and
+Jenks tables follow those flags. \code{"BY"} controls the false discovery rate
+within each period under any dependence between units. The error rate
+is controlled period by period, not over all periods at once. The
+two-period check of a peak or dip, applied to units already classed as
+changed, stays at \code{alpha}. In the first against last comparison the
+units are flagged on adjusted p-values, the S index counts those flags,
+the cluster test uses them, and the sameness test is not reported;
+\eqn{S_D} uses the raw p-values. Permutation p-values are exact by
+default under a correction (\code{pvalue_type = "auto"}), because mid-p
+values are not valid p-values. With bootstrap p-values, \code{B = "auto"}
+raises \code{B} so that the smallest attainable p-value, \eqn{1/(B + 1)},
+can survive the correction among all units, which can need much memory.
 
 Trends are ordinary least squares fits of each unit's share (or count)
 on time, linear or quadratic, tested at \code{trend_alpha}. Units are also

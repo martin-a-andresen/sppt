@@ -15,7 +15,8 @@ sppt_map(
 )
 }
 \arguments{
-\item{result}{A result returned by \code{\link[=sppt]{sppt()}} or \code{\link[=sppt_longitudinal]{sppt_longitudinal()}}.}
+\item{result}{A result returned by \code{\link[=sppt]{sppt()}}, \code{\link[=sppt_longitudinal]{sppt_longitudinal()}} or
+\code{\link[=sppt_series]{sppt_series()}}.}
 
 \item{which}{Character vector of map names. \code{NULL} (default) returns every
 map available for the result. For \code{\link[=sppt]{sppt()}} results: \code{"difference"},
@@ -26,9 +27,12 @@ the envelope maps (with \code{calculate_ci = TRUE}) \code{"overlap"},
 \code{"quad_trend"}, and the p-value versions \code{"p_overlap"},
 \code{"p_sig_proportion"}, \code{"p_sustained_zero"}, \code{"p_trend_all"},
 \code{"p_trend_linear_sig"}, \code{"p_linear_r2"}, \code{"p_linear_slope"},
-\code{"p_quad_r2"}, \code{"p_trend"}, and \code{"p_first_last"} (units flagged
+\code{"p_quad_r2"}, \code{"p_trend"}, \code{"p_first_last"} (units flagged
 between the first and last periods, with clusters beyond chance
-outlined). The quadratic maps exist only when \code{trend_type = "quadratic"}.}
+outlined) and \code{"p_shape"} (the \code{Shape_p} trends, with clusters of
+increasing and decreasing units beyond chance outlined). The quadratic
+maps exist only when \code{trend_type = "quadratic"}; \code{"p_shape"} follows
+\code{trend_type}. For \code{\link[=sppt_series]{sppt_series()}} results: \code{"class"}.}
 
 \item{legend_position}{Where to put the legend: \code{"right"}, \code{"left"},
 \code{"top"}, \code{"bottom"}, \code{"none"}, or a numeric vector \code{c(x, y)} giving the

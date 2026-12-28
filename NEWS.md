@@ -9,6 +9,16 @@ confidence tiers have been removed.
 
 ## Changes to defaults
 
+* `sppt_longitudinal()` now uses `trend_type = "quadratic"` by default, as
+  `sppt_series()` does; `trend_type = "linear"` gives the earlier default.
+* The cluster test (`sppt()`, `sppt_clusters()`, and the cluster tests of
+  `sppt_longitudinal()` and `sppt_series()`) no longer limits the number of
+  clusters beyond chance to six: ceilings are computed up to the number of
+  observed clusters (at least six), so larger maps can show more clusters.
+  `sppt_clusters(max_clusters = 6)` gives the earlier limit. The clusters
+  beyond chance are the k largest for the largest k whose tests for 1 to k
+  all hold, and no ceiling is below two units.
+
 * Unit-level p-values are now permutation p-values (`method =
   "permutation"`, the new default in `sppt()` and `sppt_longitudinal()`).
   Under the null hypothesis that both patterns come from one spatial
@@ -59,20 +69,41 @@ confidence tiers have been removed.
   the contrasts (totals of 50 or more) and the chi-square for the omnibus
   and residual (500 or more, without a correction); the band is always
   exact or simulated. Monte Carlo mid-p values count ties at half weight.
-  `correction` adjusts the omnibus p-values and, under a correction,
-  re-simulates units at the Monte Carlo floor until the floor is below the
-  procedure's smallest threshold. Units are classed as stable, increasing
+  `correction` adjusts one combined p-value per unit: the statistic is the
+  stronger of the omnibus and linear-contrast evidence, calibrated against
+  the same exact or simulated null, so a steady trend that the omnibus
+  misses (as for a share that falls while the totals fall) is not lost to
+  the correction. Under a correction, units at the Monte Carlo floor are
+  re-simulated until the floor is below the procedure's smallest
+  threshold. Units are classed as stable, increasing
   or decreasing (linear, flattening or steepening), peak or dip (from the
   turning point of the fitted curve, anywhere inside the series), episode
   (a significant omnibus and band with one period carrying at least 60% of
-  the omnibus statistic), stable but volatile, or no events. `plot()` draws
+  the omnibus statistic), stable but volatile, or no events.
+  `trend_type = "linear"` reads only the linear contrast as a trend (no
+  curves, peaks or dips), as in `sppt_longitudinal()`. The cluster test of
+  `sppt()` (one-gap rule) is run on the map of increasing and decreasing
+  units, and the map of classes (`create_maps = TRUE`; `sppt_map(x,
+  "class")` or `plot(x, "class")`) outlines clusters of increasing units
+  beyond chance solid and of decreasing units dashed. `plot()` draws
   units' series with the simultaneous band.
 
 * `sppt_longitudinal()` gains `Shape`, `Curve` and `Turning` (and `_p`
   versions): the shape of each unit's series from the turning point of the
   fitted quadratic, with peaks and dips anywhere in the series and curved
   trends labelled flattening or steepening. The `Trend` codes are unchanged,
-  to reproduce earlier results.
+  to reproduce earlier results. The cluster test is also run on the map of
+  `Shape_p` (increasing against decreasing units; `Shape_p_cluster`), and
+  the new `"p_shape"` map, which follows `trend_type`, outlines clusters of
+  increasing units beyond chance solid and of decreasing units dashed.
+
+* `sppt_longitudinal()` gains `correction`, as in `sppt()`: each period's
+  p-values are adjusted across units (`pvalue_adj_<period>` columns), and
+  units are flagged, and trends and shapes fitted, on the adjusted values.
+  In the first against last comparison the S index and cluster test use
+  the adjusted flags and the sameness test is not reported. `pvalue_type =
+  "auto"` gives exact p-values under a correction, and `B = "auto"` raises
+  `B` for bootstrap p-values.
 
 * `citation("sppt")` and the help pages cite Andresen (2027),
   *Journal of Criminal Justice*, 108, Article 102802, for the permutation
