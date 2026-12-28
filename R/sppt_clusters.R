@@ -52,7 +52,14 @@
 #' where its individual units have unreliable p-values. The tests for
 #' different \eqn{k} are not adjusted for each other; requiring any one of
 #' them to hold, as the published guidance does, is a union of rules each at
-#' level `level`. A map with no cluster above its ceiling is not evidence of
+#' level `level`. The number of clusters is not limited: with more units
+#' and more flags, more clusters can be found. The clusters beyond chance
+#' are the \eqn{k} largest for the largest \eqn{k} whose tests for
+#' \eqn{1, \ldots, k} all hold, so the count stops at the first number of
+#' clusters that fails. Where chance seldom forms many clusters at all, the
+#' ceiling for a large \eqn{k} falls to two units, the smallest cluster;
+#' without the stop, a run of pairs could then count as clusters beyond
+#' chance after smaller numbers of clusters had failed. A map with no cluster above its ceiling is not evidence of
 #' no difference: power may be too low.
 #'
 #' **Corrections.** Under a multiple testing correction fewer units are
@@ -75,8 +82,11 @@
 #'   ceiling. Default `0.05`.
 #' @param null_count `"fixed"` (default) or `"binomial"`: how many units
 #'   each null draw flags. See Details.
-#' @param max_clusters Integer. Largest number of clusters for which a
-#'   ceiling is computed and tested. Default `6`.
+#' @param max_clusters `NULL` (default) or an integer. With `NULL` a
+#'   ceiling is computed and tested for every number of clusters up to the
+#'   number of observed clusters of two or more units (and at least 6), so
+#'   the number of clusters beyond chance is not limited. An integer caps it (the
+#'   published reference values go up to 6).
 #' @param nsim Integer. Number of null draws. Default `999`.
 #' @param seed Integer or `NULL`. Random seed for the null draws.
 #'
@@ -90,7 +100,7 @@
 #'     giving the cluster of each flagged unit (`NA` for other units).}
 #'   \item{`significant`}{As `membership`, but only for units in clusters
 #'     beyond chance: the \eqn{k} largest clusters for the largest \eqn{k}
-#'     whose test holds. These are the clusters [sppt()] outlines on its
+#'     such that the tests for \eqn{1, \ldots, k} all hold. These are the clusters [sppt()] outlines on its
 #'     p-value map.}
 #'   \item{`ceiling`}{Data frame of the chance ceiling by number of clusters
 #'     required.}
@@ -118,7 +128,7 @@
 sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
                           direction = TRUE, level = 0.05,
                           null_count = c("fixed", "binomial"),
-                          max_clusters = 6L, nsim = 999L, seed = NULL) {
+                          max_clusters = NULL, nsim = 999L, seed = NULL) {
   if (!inherits(result, "sppt_result"))
     stop("`result` must be returned by sppt().", call. = FALSE)
   if (!"sig_pvalue_dir" %in% names(result))
@@ -130,9 +140,10 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
     stop("`level` must be a single numeric value in (0, 1).", call. = FALSE)
   if (!is.numeric(nsim) || length(nsim) != 1L || nsim < 99)
     stop("`nsim` must be a single integer >= 99.", call. = FALSE)
-  if (!is.numeric(max_clusters) || length(max_clusters) != 1L ||
-      max_clusters < 1)
-    stop("`max_clusters` must be a positive integer.", call. = FALSE)
+  if (!is.null(max_clusters) &&
+      (!is.numeric(max_clusters) || length(max_clusters) != 1L ||
+       is.na(max_clusters) || max_clusters < 1))
+    stop("`max_clusters` must be NULL or a positive integer.", call. = FALSE)
 
   s <- attr(result, "sppt_summary")
   if (!is.null(s$correction) && s$correction != "none")
@@ -142,7 +153,8 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
 
   cluster_test(result, result$sig_pvalue_dir, s$alpha, rule = rule,
                direction = direction, level = level, null_count = null_count,
-               max_clusters = as.integer(max_clusters),
+               max_clusters = if (!is.null(max_clusters))
+                 as.integer(max_clusters),
                nsim = as.integer(nsim), seed = seed,
                base_name = s$base_name, test_name = s$test_name)
 }
@@ -153,7 +165,7 @@ sppt_clusters <- function(result, rule = c("one_gap", "contiguous"),
 # against last comparison of sppt_longitudinal().
 cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
                          direction = TRUE, level = 0.05,
-                         null_count = "fixed", max_clusters = 6L,
+                         null_count = "fixed", max_clusters = NULL,
                          nsim = 999L, seed = NULL, base_name = NULL,
                          test_name = NULL) {
   eligible <- !is.na(dir_obs)
@@ -170,6 +182,12 @@ cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
   flag_obs <- eligible & dir_obs != 0L
   obs <- label_clusters(flag_obs, if (direction) dir_obs else NULL,
                         edges, n)
+  # With no cap, every number of clusters up to the observed number of
+  # clusters of two or more units is tested; ceilings are computed for at
+  # least 6, the range of the published reference values
+  if (is.null(max_clusters))
+    max_clusters <- max(6L, sum(obs$sizes >= 2L))
+  max_clusters <- as.integer(max_clusters)
 
   # Null clusters: a share alpha of eligible units flagged at random (a
   # fixed number, or each unit independently), with a random sign when
@@ -202,6 +220,9 @@ cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
       if (mean(v >= sz) <= level) return(as.integer(sz))
     as.integer(max(v) + 1L)
   }, integer(1))
+  # A single unit is not a cluster: where chance rarely forms k clusters at
+  # all, the ceiling would otherwise fall to one unit
+  ceiling_k <- pmax(ceiling_k, 2L)
   ceiling_df <- data.frame(n_clusters = seq_len(max_clusters),
                            min_size = ceiling_k)
 
@@ -227,8 +248,12 @@ cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
       (1 + sum(null_sizes[, k] >= obs$sizes[k])) / (nsim + 1), numeric(1)))
 
   # Units in clusters beyond chance: the k largest clusters, for the largest
-  # k whose test holds
-  k_sig <- if (any(tests$exceeds)) max(which(tests$exceeds)) else 0L
+  # k such that the tests for 1, ..., k all hold. Stopping at the first
+  # failure keeps a run of small clusters from counting when the ceiling
+  # for a large k drops to two units only because chance seldom forms that
+  # many clusters at all.
+  ex <- tests$exceeds
+  k_sig <- if (length(ex) && ex[1L]) which(c(!ex, TRUE))[1L] - 1L else 0L
   significant <- obs$membership
   significant[!is.na(significant) & significant > k_sig] <- NA_integer_
 
@@ -249,18 +274,24 @@ cluster_test <- function(x, dir_obs, alpha, rule = "one_gap",
 
 # Console line for the clusters found by sppt() and the first against last
 # comparison of sppt_longitudinal().
-cluster_lines <- function(cs, base_name, test_name) {
+cluster_lines <- function(cs, base_name = NULL, test_name = NULL,
+                          labels = NULL, label = "Clusters") {
   if (is.null(cs)) return("")
+  if (is.null(labels))
+    labels <- c(up = paste(test_name, ">", base_name),
+                down = paste(base_name, ">", test_name))
   rule <- if (cs$rule == "one_gap") "one-gap rule" else "contiguity"
   txt <- if (cs$n_clusters == 0L) {
-    sprintf(paste("none beyond chance (largest %d units; a single cluster",
-                  "needs %d; %s)"), cs$largest, cs$ceiling, rule)
+    sprintf(paste("cluster significance not achieved: none beyond chance",
+                  "(largest %d units; a single cluster needs %d; %s)"),
+            cs$largest, cs$ceiling, rule)
   } else {
-    sprintf("%d beyond chance (%s): %d units %s > %s, %d units %s > %s",
-            cs$n_clusters, rule, cs$n_up, test_name, base_name, cs$n_down,
-            base_name, test_name)
+    sprintf(paste("cluster significance achieved: %d beyond chance (%s):",
+                  "%d units %s, %d units %s"),
+            cs$n_clusters, rule, cs$n_up, labels[["up"]], cs$n_down,
+            labels[["down"]])
   }
-  paste0(field_lines("Clusters", txt),
+  paste0(field_lines(label, txt),
          if (isTRUE(cs$corrected)) field_lines("", paste(
            "flags are corrected, so the chance ceiling, simulated at",
            "alpha, is conservative")) else "")
@@ -286,26 +317,39 @@ cluster_summary <- function(cl, dir_obs, corrected = FALSE) {
 # `level` of draws), against the clusters on the map.
 cluster_table_lines <- function(cs) {
   if (is.null(cs) || is.null(cs$needed)) return("")
-  k <- seq_along(cs$needed)
-  obs <- c(cs$observed, rep(NA_integer_, length(k) - length(cs$observed)))
+  # Shown up to one past the clusters beyond chance (at least 6), in rows
+  # of 8 to fit 70 columns
+  K <- min(length(cs$needed), max(6L, cs$n_clusters + 1L))
+  needed <- cs$needed[seq_len(K)]
+  obs <- c(cs$observed, rep(NA_integer_, K))[seq_len(K)]
   cell <- function(x) formatC(ifelse(is.na(x), "-", as.character(x)),
                               width = 4)
-  mark <- ifelse(!is.na(obs) & obs >= cs$needed, "*", " ")
+  mark <- ifelse(!is.na(obs) & obs >= needed, "*", " ")
   lvl <- sprintf("p < %s", format(cs$level))
   pad <- strrep(" ", 19L)
+  blocks <- split(seq_len(K), ceiling(seq_len(K) / 8))
   paste0(
-    sprintf("  %-14s : %-18s%s\n", "Cluster sizes", "k-th largest",
-            paste(cell(k), collapse = "")),
-    sprintf("%s%-18s%s\n", pad, sprintf("needed (%s)", lvl),
-            paste(cell(cs$needed), collapse = "")),
-    sprintf("%s%-18s%s\n", pad, "observed",
-            paste0(cell(obs), collapse = "")),
-    if (any(mark == "*"))
-      sprintf("%s%-18s%s\n", pad, "", paste(formatC(mark, width = 4),
-                                               collapse = "")) else "",
+    paste(vapply(seq_along(blocks), function(b) {
+      j <- blocks[[b]]
+      paste0(
+        sprintf(if (b == 1L) "  %-14s : %-18s%s\n" else "%s%-18s%s\n",
+                if (b == 1L) "Cluster sizes" else pad, "k-th largest",
+                paste(cell(j), collapse = "")),
+        sprintf("%s%-18s%s\n", pad, sprintf("needed (%s)", lvl),
+                paste(cell(needed[j]), collapse = "")),
+        sprintf("%s%-18s%s\n", pad, "observed",
+                paste0(cell(obs[j]), collapse = "")),
+        if (any(mark[j] == "*"))
+          sprintf("%s%-18s%s\n", pad, "", paste(formatC(mark[j], width = 4),
+                                                   collapse = "")) else "")
+    }, character(1)), collapse = ""),
+    if (K < length(cs$needed))
+      field_lines("", sprintf("(%d numbers of clusters tested; the count stops at the first without *)",
+                              length(cs$needed))) else "",
     field_lines("", paste(
-      "k clusters are beyond chance when the k largest all reach their",
-      "size (*); the rows are not adjusted for each other")))
+      "k clusters are beyond chance when the k largest reach their sizes",
+      "(*) for every number of clusters up to k; the rows are not",
+      "adjusted for each other")))
 }
 
 # Cluster and arrangement tests need neighbours: polygons (queen
@@ -362,15 +406,23 @@ print.sppt_clusters <- function(x, ...) {
   if (nrow(x$tests) == 0L) {
     cat("  No flagged units form a cluster.\n")
   } else {
+    n_show <- min(nrow(x$tests), max(6L, st$n_significant + 1L))
     cat("  k   k-th largest   ceiling   p-value\n")
-    for (i in seq_len(nrow(x$tests)))
+    for (i in seq_len(n_show))
       cat(sprintf("  %-3d %12d %9d   %7.4f%s\n", x$tests$k[i],
                   x$tests$observed[i], x$tests$ceiling[i],
                   x$tests$p_value[i],
                   if (x$tests$exceeds[i]) "  *" else ""))
+    if (n_show < nrow(x$tests))
+      cat(sprintf("  ... %d more rows in x$tests\n", nrow(x$tests) - n_show))
     cat(field_lines("", paste(
-      "* the k largest clusters all reach the ceiling, which chance",
-      "does in no more than the stated share of draws")))
+      "* the k-th largest cluster reaches the ceiling, which chance",
+      "does in no more than the stated share of draws; the clusters",
+      "beyond chance are the k largest up to the first k without *")))
+    cat(field_lines("Beyond chance", if (st$n_significant > 0L)
+      sprintf("cluster significance achieved: %d clusters, %d units",
+              st$n_significant, sum(!is.na(x$significant))) else
+        "cluster significance not achieved"))
     big <- x$clusters[x$clusters$exceeds, , drop = FALSE]
     if (nrow(big) > 0L)
       cat(field_lines("Above ceiling", paste(

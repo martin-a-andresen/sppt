@@ -64,7 +64,8 @@ pair_share_dir <- function(xa, xb, Na, Nb, type, alpha, test = "shares") {
 # trends split by curve. cls: class per unit; crv: curve per unit; bi: the
 # baseline_interval factor; x1: first-period counts; episodes: include the
 # episode column.
-class_by_jenks <- function(cls, crv, bi, x1, episodes = TRUE) {
+class_by_jenks <- function(cls, crv, bi, x1, episodes = TRUE,
+                           quadratic = TRUE) {
   keep <- !is.na(bi)
   cnt <- function(sel) as.vector(tapply(sel[keep], bi[keep], sum))
   is <- function(k, c = NULL) cls == k & (if (is.null(c)) TRUE else
@@ -84,6 +85,11 @@ class_by_jenks <- function(cls, crv, bi, x1, episodes = TRUE) {
     episode = cnt(is("episode")), volatile = cnt(is("volatile")),
     no_events = cnt(is("no events")), stringsAsFactors = FALSE)
   if (!episodes) out$episode <- NULL
+  # With linear trends only, the curved and turning classes cannot occur
+  if (!quadratic)
+    out[c("flattening_increasing", "flattening_decreasing",
+          "steepening_increasing", "steepening_decreasing", "peak",
+          "dip")] <- NULL
   out <- out[!is.na(out$Min_Count), , drop = FALSE]
   out[is.na(out)] <- 0L
   rownames(out) <- NULL
@@ -135,4 +141,42 @@ class_by_jenks_lines <- function(jt) {
                          cw[[k]]), gw[k]), character(1)),
              collapse = "|"), "|"), character(1))
   c(top, sub, rule, rows)
+}
+
+# Clusters of trends beyond chance: the cluster test of sppt() on the map of
+# increasing (1) and decreasing (-1) units, other tested units 0 and units
+# with no events NA. Under the null of a constant share, units are classed
+# increasing or decreasing at about alpha or less, the rate the test's
+# chance ceiling assumes. Shared by sppt_series() and sppt_longitudinal().
+trend_clusters <- function(geom, cls, alpha, rule = "one_gap", nsim = 999L,
+                           corrected = FALSE) {
+  dir <- ifelse(is.na(cls) | cls == "no events", NA_integer_,
+                ifelse(cls == "increasing", 1L,
+                       ifelse(cls == "decreasing", -1L, 0L)))
+  if (is.null(geom) || !inherits(geom, "sf"))
+    return(list(dir = dir, note =
+      "not computed: the cluster test needs an sf object with polygons or lines"))
+  if (!has_contiguity(geom))
+    return(list(dir = dir, note =
+      "not computed: the cluster test needs polygon or line geometry"))
+  if (sum(!is.na(dir)) == 0L) return(list(dir = dir))
+  cl <- tryCatch(
+    cluster_test(geom, dir, alpha, rule = rule, nsim = nsim),
+    error = function(e) {
+      warning("Trend cluster test failed: ", conditionMessage(e),
+              call. = FALSE)
+      NULL
+    })
+  if (is.null(cl)) return(list(dir = dir))
+  list(dir = dir, cluster_id = cl$significant,
+       summary = cluster_summary(cl, dir, corrected = corrected))
+}
+
+trend_cluster_lines <- function(tc, label = "Trend clusters") {
+  if (is.null(tc)) return("")
+  if (!is.null(tc$note)) return(field_lines(label, tc$note))
+  if (is.null(tc$summary)) return("")
+  cluster_lines(tc$summary, labels = c(up = "increasing",
+                                       down = "decreasing"),
+                label = label)
 }

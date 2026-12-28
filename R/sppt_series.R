@@ -141,6 +141,22 @@
 #' cent of units with a constant share get a class other than `"stable"` at
 #' `alpha = 0.05` in simulations under Vancouver's burglary totals.
 #'
+#' With `trend_type = "linear"`, only the linear contrast is read as a
+#' trend: peaks, dips and curved trends are not classed, and units with a
+#' significant omnibus and no linear trend or episode are stable but
+#' volatile.
+#'
+#' **Clusters.** With `clusters = TRUE` and polygon or line geometry, the
+#' cluster test of [sppt()] (Andresen 2027) is run on the map of classes:
+#' increasing units against decreasing units, with every other tested unit
+#' unflagged. Clusters of increasing units, and of decreasing units, larger
+#' than chance would form are outlined on the map (solid and dashed) and
+#' recorded in `trend_cluster`. The test's chance ceiling flags a share
+#' `alpha` of units at random; in simulations under Vancouver's burglary
+#' totals with a constant share, about that share of units was classed
+#' increasing or decreasing. Under a correction fewer are, so the ceiling is
+#' conservative.
+#'
 #' **Scope.** The test is on shares: a change shared proportionally by the
 #' whole study area leaves every share unchanged and is not detected. The
 #' study area's totals by period are returned with the result.
@@ -181,6 +197,21 @@
 #' @param seed Optional random seed for the Monte Carlo route.
 #' @param prefix Prefix for the output columns. `NULL` (default) derives it
 #'   from `count_col`, for example `"BNER_"`.
+#' @param trend_type `"quadratic"` (default) or `"linear"`: the trends
+#'   read in the classification, as in [sppt_longitudinal()]. With
+#'   `"linear"` only the linear contrast gives a trend, so there are no
+#'   curved trends, peaks or dips; the omnibus and band tests are unchanged.
+#' @param clusters Logical. Run the cluster test of [sppt()] on the map of
+#'   increasing and decreasing units (needs an `sf` object with polygons or
+#'   lines). Default `TRUE`.
+#' @param cluster_rule `"one_gap"` (default) or `"contiguous"`: which units
+#'   can join a cluster, as in [sppt()].
+#' @param cluster_nsim Integer. Null draws for the cluster test. Default
+#'   `999`.
+#' @param create_maps Logical. Draw and print the map of classes (an `sf`
+#'   object only). Default `TRUE`. The map is stored in
+#'   `attr(x, "sppt_maps")`; redraw it with [sppt_map()] or
+#'   `plot(x, "class")`.
 #' @param verbose Print the summary. Default `TRUE`.
 #' @return The input with, for each unit (columns prefixed): `n` (events
 #'   over the series), `route` (of the omnibus p-value: `"exact"`,
@@ -194,11 +225,14 @@
 #'   of \eqn{M} under the null), `category`, `curve`, `turning_period`,
 #'   `episode_period`, and the Jenks class of the first period's count
 #'   (`jenks_level`, `jenks_min`, `jenks_max`, `baseline_interval`), as in
-#'   [sppt_longitudinal()]. The table of classes by Jenks class is in the
+#'   [sppt_longitudinal()], and, with the cluster test, `trend_cluster`
+#'   (the cluster beyond chance a unit belongs to, `NA` otherwise). The
+#'   table of classes by Jenks class is in the
 #'   `"series"` attribute (`class_by_jenks`) and is printed.
 #'   Attributes: `"series"` with the study-area totals, \eqn{q}, the
-#'   contrast scores and the settings, and `"std_residuals"`, the
-#'   units-by-periods matrix of standardized residuals.
+#'   contrast scores, the settings and the cluster test
+#'   (`trend_clusters`), `"std_residuals"`, the units-by-periods matrix of
+#'   standardized residuals, and, with `create_maps = TRUE`, `"sppt_maps"`.
 #' @references
 #' Andresen, M.A. (2027). Properties of the spatial point pattern test:
 #' Unit-level performance, error geography, and cluster-level inference
@@ -211,9 +245,11 @@
 #' # Census tracts over ten years (fewer Monte Carlo draws to keep the
 #' # example quick; keep the default R for real analyses)
 #' o <- sppt_series(vancouver_ct, group_col = "id",
-#'                   count_col = paste0("BNER", 2016:2025), R = 999, seed = 1)
+#'                   count_col = paste0("BNER", 2016:2025), R = 999, seed = 1,
+#'                   create_maps = FALSE)
 #' head(o[, c("id", "BNER_n", "BNER_category", "BNER_p_omnibus_mid")])
 #' plot(o, max_units = 4)
+#' plot(o, "class")
 #' @export
 sppt_series <- function(data, group_col = "group", count_col,
                          alpha = 0.05,
@@ -221,12 +257,27 @@ sppt_series <- function(data, group_col = "group", count_col,
                          correction = "none",
                          route = c("auto", "exact", "monte_carlo"),
                          asymptotic = c(contrast = 50, omnibus = 500),
+                         trend_type = c("quadratic", "linear"),
                          episode_share = 0.6,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
                          jenks = "optimal", jenks_gvf_threshold = 0.05,
+                         clusters = TRUE,
+                         cluster_rule = c("one_gap", "contiguous"),
+                         cluster_nsim = 999L, create_maps = TRUE,
                          seed = NULL, prefix = NULL, verbose = TRUE) {
-  pvalue_type <- match.arg(pvalue_type)
-  route       <- match.arg(route)
+  pvalue_type  <- match.arg(pvalue_type)
+  route        <- match.arg(route)
+  trend_type   <- match.arg(trend_type)
+  cluster_rule <- match.arg(cluster_rule)
+  for (a in c("clusters", "create_maps")) {
+    v <- get(a)
+    if (!is.logical(v) || length(v) != 1L || is.na(v))
+      stop("`", a, "` must be TRUE or FALSE.", call. = FALSE)
+  }
+  if (!is.numeric(cluster_nsim) || length(cluster_nsim) != 1L ||
+      cluster_nsim < 99L)
+    stop("`cluster_nsim` must be a single integer >= 99.", call. = FALSE)
+  cluster_nsim <- as.integer(cluster_nsim)
   if (!is.data.frame(data)) stop("`data` must be a data frame or sf object.",
                                  call. = FALSE)
   if (!group_col %in% names(data))
@@ -294,7 +345,8 @@ sppt_series <- function(data, group_col = "group", count_col,
                       correction = correction, route = route,
                       asymptotic = asym, episode_share = episode_share,
                       max_support = max_support, R = R,
-                      R_max = R_max, verbose = verbose)
+                      R_max = R_max, quadratic = trend_type == "quadratic",
+                      verbose = verbose)
 
   tab <- res$table
   names(tab) <- paste0(prefix, names(tab))
@@ -321,7 +373,17 @@ sppt_series <- function(data, group_col = "group", count_col,
     factor(lvl, levels = seq_len(length(brks) - 1L), labels = labs)
   jt <- class_by_jenks(tab[[paste0(prefix, "category")]],
                        tab[[paste0(prefix, "curve")]],
-                       tab[[paste0(prefix, "baseline_interval")]], x1)
+                       tab[[paste0(prefix, "baseline_interval")]], x1,
+                       quadratic = trend_type == "quadratic")
+
+  # Clusters of increasing and of decreasing units beyond chance, with the
+  # one-gap cluster test of sppt()
+  tc <- if (clusters)
+    trend_clusters(data, tab[[paste0(prefix, "category")]], alpha,
+                   rule = cluster_rule, nsim = cluster_nsim,
+                   corrected = correction != "none")
+  if (!is.null(tc$cluster_id))
+    tab[[paste0(prefix, "trend_cluster")]] <- tc$cluster_id
 
   out <- data
   for (nm in names(tab)) out[[nm]] <- tab[[nm]]
@@ -332,15 +394,32 @@ sppt_series <- function(data, group_col = "group", count_col,
   info$prefix      <- prefix
   info$group_col   <- group_col
   info$pvalue_type <- pvalue_type
+  info$trend_type  <- trend_type
   info$jenks_k <- jk
   info$jenks_breaks <- brks
   info$class_by_jenks <- jt
+  info$trend_clusters <- if (!is.null(tc))
+    tc[intersect(names(tc), c("summary", "note"))]
   attr(out, "series") <- info
   sr <- res$std_residuals
   dimnames(sr) <- list(as.character(df[[group_col]]), count_col)
   attr(out, "std_residuals") <- sr
   class(out) <- c("sppt_series", class(out))
   if (verbose) print(out)
+  if (create_maps) {
+    if (inherits(out, "sf")) {
+      maps <- tryCatch(build_maps_series(out), error = function(e) {
+        message("Could not create the map: ", conditionMessage(e))
+        NULL
+      })
+      if (!is.null(maps)) {
+        attr(out, "sppt_maps") <- maps
+        for (m in maps) print(m)
+      }
+    } else if (verbose) {
+      message("No map: `data` is not an sf object.")
+    }
+  }
   invisible(out)
 }
 
@@ -574,7 +653,7 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
                          asymptotic = c(contrast = 50, omnibus = 500),
                          episode_share = 0.6,
                          max_support = 2e5, R = 9999L, R_max = 1e7,
-                         verbose = FALSE) {
+                         quadratic = TRUE, verbose = FALSE) {
   T_ <- ncol(C); N <- sum(Nt); q <- Nt / N
   B  <- omnibus_basis(q)
   n  <- rowSums(C)
@@ -702,7 +781,8 @@ omnibus_core <- function(C, Nt, alpha = 0.05, p_type = "mid",
     Bc <- tab$z_linear * cf[2, 1] + tab$z_quadratic * cf[2, 2]
   }
   sh <- trend_shape(A, Bc, lin_sig = tested & sig("p_linear"),
-                    quad_sig = tested & T_ >= 3 & sig("p_quadratic"),
+                    quad_sig = tested & quadratic & T_ >= 3 &
+                      sig("p_quadratic"),
                     lin_dir = sign(tab$z_linear), T_ = T_,
                     turn_ok = function(i, k, peak) {
                       want <- ifelse(peak, 1, -1)
@@ -805,9 +885,14 @@ print.sppt_series <- function(x, ...) {
                                      if (tested) 100 * info$changed / tested else 0,
                                      if (info$correction == "none") "omnibus"
                                      else "adjusted combined")))
+  quad <- !identical(info$trend_type, "linear")
+  cat(field_lines("Trends", if (quad)
+    "linear and quadratic contrasts (curved trends, peaks and dips)" else
+      "linear contrast only (no curved trends, peaks or dips)"))
   wl(strrep("-", W))
   lev <- c("stable", "increasing", "decreasing", "peak", "dip", "episode",
            "volatile", "no events")
+  if (!quad) lev <- setdiff(lev, c("peak", "dip"))
   lab <- c(stable = "stable", increasing = "increasing",
            decreasing = "decreasing", peak = "peak", dip = "dip",
            episode = "episode", volatile = "stable but volatile",
@@ -818,7 +903,7 @@ print.sppt_series <- function(x, ...) {
     if (k == "no events") next
     cat(sprintf("  %-20s : %6s  (%5.1f%% of tested units)\n", lab[[k]],
                 fmt(tb[[k]]), if (tested) 100 * tb[[k]] / tested else 0))
-    if (k %in% c("increasing", "decreasing") && tb[[k]] > 0) {
+    if (quad && k %in% c("increasing", "decreasing") && tb[[k]] > 0) {
       cc <- table(factor(cv[cat_ == k], c("linear", "flattening", "steepening")))
       cat(sprintf("  %-20s   %s\n", "",
                   paste(sprintf("%s %s", names(cc), fmt(as.vector(cc))),
@@ -827,6 +912,10 @@ print.sppt_series <- function(x, ...) {
   }
   cat(sprintf("  %-20s : %6s  (zero events in every period; not tested)\n",
               "no events", fmt(tb[["no events"]])))
+  if (!is.null(info$trend_clusters)) {
+    wl(strrep("-", W))
+    cat(trend_cluster_lines(info$trend_clusters))
+  }
   jt <- info$class_by_jenks
   if (!is.null(jt) && nrow(jt)) {
     wl(strrep("-", W))
@@ -835,7 +924,9 @@ print.sppt_series <- function(x, ...) {
     for (ln in class_by_jenks_lines(jt)) wl(ln)
   }
   wl(strrep("-", W))
-  note <- if (info$correction == "none")
+  note <- if (!quad && info$correction == "none")
+    "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant linear contrast gives an increase or decrease; with linear trends, curves, peaks and dips are not read. Units with neither but a significant omnibus are stable but volatile: more movement than chance, with no direction. Check the classes against plot(). Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."
+  else if (info$correction == "none")
     "The omnibus p-value tests whether a unit's share changed. An episode has a significant omnibus and band, with one period carrying most of the omnibus statistic. Otherwise a significant quadratic contrast gives a peak or dip when the fitted curve turns inside the series (and, with a significant linear contrast, the turning period differs significantly from both the first and last periods), or a curved increase or decrease when it does not; a significant linear contrast alone gives a linear increase or decrease. Units with none of these but a significant omnibus are stable but volatile: more movement than chance, with no direction. Check the classes against plot(). Each part is tested at alpha, uncorrected; the linear contrast can find a trend that the omnibus does not."
   else
     "Under the correction a unit changed when its adjusted combined p-value (the smaller of the omnibus and linear trend p-values, judged against the null) is at most alpha. Only those units are classified; within them, the parts are read at alpha as without a correction, and units with no trend, curve or episode are stable but volatile."
@@ -844,10 +935,15 @@ print.sppt_series <- function(x, ...) {
   invisible(x)
 }
 
-#' Plot units' series with the simultaneous band
+#' Plot a series SPPT result: units' series or the map of classes
 #'
 #' @description
-#' Draws, for selected units, the observed counts by period against the
+#' With `which = "class"`, draws the map of classes (an `sf` result only),
+#' with clusters of increasing units beyond chance outlined solid and
+#' clusters of decreasing units dashed; layout arguments in `...` go to
+#' [sppt_map()].
+#'
+#' With `which = "series"` (default), draws, for selected units, the observed counts by period against the
 #' counts expected under a constant share (\eqn{n_i q_t}), with the
 #' simultaneous band: the expected count plus or minus `band_crit`
 #' standard deviations in every period, so that under the null all periods
@@ -861,20 +957,30 @@ print.sppt_series <- function(x, ...) {
 #' unit whose omnibus p-value is above `alpha`.
 #'
 #' @param x A result of [sppt_series()].
+#' @param which `"series"` (default) for the units' series, or `"class"`
+#'   for the map of classes.
 #' @param units Unit ids (values of `group_col`) to draw. `NULL` (default)
 #'   draws units that changed or have a significant part (not `"stable"`),
 #'   those with the largest standardized residual first.
 #' @param max_units Most units to draw. Default 12. With more units, the
 #'   first `max_units` are drawn with a warning.
 #' @param ncol Columns of panels. Default chosen by [ggplot2::facet_wrap()].
-#' @param ... Unused.
+#' @param ... With `which = "class"`, layout arguments passed to
+#'   [sppt_map()] (`legend_position`, `north_arrow`, `scale_bar`, `crs`,
+#'   `title`); otherwise unused.
 #' @return A `ggplot` object, invisibly; it is also printed.
 #' @export
-plot.sppt_series <- function(x, units = NULL, max_units = 12L, ncol = NULL,
-                              ...) {
+plot.sppt_series <- function(x, which = c("series", "class"), units = NULL,
+                              max_units = 12L, ncol = NULL, ...) {
+  which <- match.arg(which)
   info <- attr(x, "series")
   if (is.null(info) || is.null(info$group_col))
     stop("`x` is not a full result of sppt_series().", call. = FALSE)
+  if (which == "class") {
+    g <- sppt_map(x, "class", ...)
+    print(g)
+    return(invisible(g))
+  }
   p  <- info$prefix
   df <- if (inherits(x, "sf")) sf::st_drop_geometry(x) else as.data.frame(x)
   ids <- as.character(df[[info$group_col]])

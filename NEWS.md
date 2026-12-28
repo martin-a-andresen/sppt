@@ -9,6 +9,16 @@ confidence tiers have been removed.
 
 ## Changes to defaults
 
+* `sppt_longitudinal()` now uses `trend_type = "quadratic"` by default, as
+  `sppt_series()` does; `trend_type = "linear"` gives the earlier default.
+* The cluster test (`sppt()`, `sppt_clusters()`, and the cluster tests of
+  `sppt_longitudinal()` and `sppt_series()`) no longer limits the number of
+  clusters beyond chance to six: ceilings are computed up to the number of
+  observed clusters (at least six), so larger maps can show more clusters.
+  `sppt_clusters(max_clusters = 6)` gives the earlier limit. The clusters
+  beyond chance are the k largest for the largest k whose tests for 1 to k
+  all hold, and no ceiling is below two units.
+
 * Unit-level p-values are now permutation p-values (`method =
   "permutation"`, the new default in `sppt()` and `sppt_longitudinal()`).
   Under the null hypothesis that both patterns come from one spatial
@@ -69,14 +79,23 @@ confidence tiers have been removed.
   or decreasing (linear, flattening or steepening), peak or dip (from the
   turning point of the fitted curve, anywhere inside the series), episode
   (a significant omnibus and band with one period carrying at least 60% of
-  the omnibus statistic), stable but volatile, or no events. `plot()` draws
+  the omnibus statistic), stable but volatile, or no events.
+  `trend_type = "linear"` reads only the linear contrast as a trend (no
+  curves, peaks or dips), as in `sppt_longitudinal()`. The cluster test of
+  `sppt()` (one-gap rule) is run on the map of increasing and decreasing
+  units, and the map of classes (`create_maps = TRUE`; `sppt_map(x,
+  "class")` or `plot(x, "class")`) outlines clusters of increasing units
+  beyond chance solid and of decreasing units dashed. `plot()` draws
   units' series with the simultaneous band.
 
 * `sppt_longitudinal()` gains `Shape`, `Curve` and `Turning` (and `_p`
   versions): the shape of each unit's series from the turning point of the
   fitted quadratic, with peaks and dips anywhere in the series and curved
   trends labelled flattening or steepening. The `Trend` codes are unchanged,
-  to reproduce earlier results.
+  to reproduce earlier results. The cluster test is also run on the map of
+  `Shape_p` (increasing against decreasing units; `Shape_p_cluster`), and
+  the new `"p_shape"` map, which follows `trend_type`, outlines clusters of
+  increasing units beyond chance solid and of decreasing units dashed.
 
 * `sppt_longitudinal()` gains `correction`, as in `sppt()`: each period's
   p-values are adjusted across units (`pvalue_adj_<period>` columns), and

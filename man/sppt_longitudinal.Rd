@@ -27,7 +27,7 @@ sppt_longitudinal(
   use_percentages = TRUE,
   prefix = NULL,
   min_zero_streak = 3L,
-  trend_type = "linear",
+  trend_type = "quadratic",
   trend_alpha = 0.05,
   jenks = "optimal",
   jenks_gvf_threshold = 0.05,
@@ -103,8 +103,9 @@ probability that a retest of the redistributed patterns gives
 \eqn{S \ge 1 - \alpha}. Default 0.95.}
 
 \item{clusters}{Logical. Run the cluster test for the first against the
-last period and outline clusters beyond chance on the \code{"p_first_last"}
-map. Requires polygon geometry. Default \code{TRUE}.}
+last period, and on the map of \code{Shape_p} trends, and outline clusters
+beyond chance on the \code{"p_first_last"} and \code{"p_shape"} maps. Requires
+polygon or line geometry. Default \code{TRUE}.}
 
 \item{cluster_rule}{\code{"one_gap"} (default) or \code{"contiguous"}: when flagged
 units join a cluster (see \code{\link[=sppt_clusters]{sppt_clusters()}}).}
@@ -145,8 +146,10 @@ that results for several crime types can sit in one object. \code{NULL}
 \item{min_zero_streak}{Integer. Number of final periods with no events
 that, after earlier events, mark a unit as a sustained zero. Default \code{3}.}
 
-\item{trend_type}{Character. \code{"linear"} (default) or \code{"quadratic"}. A
-quadratic trend needs four or more periods.}
+\item{trend_type}{Character. \code{"quadratic"} (default) or \code{"linear"}, as
+in \code{\link[=sppt_series]{sppt_series()}}. A quadratic trend needs four or more periods; with
+three, the linear trend is used. Versions before 2.0.0 defaulted to
+\code{"linear"}.}
 
 \item{trend_alpha}{Numeric in (0, 1). Significance level for the trend
 regressions; independent of \code{alpha}. Default \code{0.05}.}
@@ -226,7 +229,7 @@ linear direction (1, -1, 0).}
 \item{\code{Quad_R2}, \code{Quad_b0}, \code{Quad_bt}, \code{Quad_bt2}, \code{Quad_Sig}}{Quadratic
 fit and the sign of a significant quadratic term (quadratic only).}
 \item{\code{Shape}, \code{Curve}, \code{Turning}}{The shape of the unit's series, from
-the turning point of the fitted quadratic (with \code{trend_type = "quadratic"}). \code{Shape} is \code{"increasing"}, \code{"decreasing"}, \code{"peak"},
+the turning point of the fitted quadratic with \code{trend_type = "quadratic"}, or from the linear fit alone with \code{trend_type = "linear"} (then no peaks, dips or curves). \code{Shape} is \code{"increasing"}, \code{"decreasing"}, \code{"peak"},
 \code{"dip"}, \code{"volatile"} (changed, with no trend or curve), \code{"stable"}
 or \code{"no events"} (zero in every period). With a significant quadratic
 term, a turn at a period strictly inside the series is a peak or dip
@@ -252,6 +255,9 @@ class of the base-period count, its bounds and label.}
 unit flagged with a higher / lower share in the last period, 0 not
 flagged, \code{NA} empty in both; and the cluster beyond chance the unit
 belongs to (cluster test only).}
+\item{\code{Shape_p_cluster}}{The cluster of increasing, or of decreasing,
+units (\code{Shape_p}) beyond chance that the unit belongs to (cluster
+test only).}
 }
 The comparison of the first and last periods is stored as
 \code{attr(x, "first_last")}: the robust S index, its sameness test, the
@@ -317,6 +323,16 @@ outlined on the \code{"p_first_last"} map. This summarises how far the pattern
 moved over the whole series; the trends describe how it got there. With
 bootstrap p-values the sameness test is not reported with
 \code{fix_base = TRUE}.
+
+\strong{Trend clusters.} With p-values and \code{clusters = TRUE}, the same
+cluster test is run on the map of \code{Shape_p}: increasing units against
+decreasing units, every other unit with events unflagged. Clusters of
+increasing units, and of decreasing units, larger than chance would form
+are outlined on the \code{"p_shape"} map (solid and dashed), which follows
+\code{trend_type}. The test's chance ceiling flags a share \code{alpha} of units at
+random; in simulations under Vancouver's burglary totals with constant
+shares, fewer units than that were classed increasing or decreasing, so
+the ceiling is conservative.
 
 \strong{Multiple testing.} No correction is applied by default, as in
 \code{\link[=sppt]{sppt()}}. With \code{correction}, a method of \code{\link[stats:p.adjust]{stats::p.adjust()}}, each

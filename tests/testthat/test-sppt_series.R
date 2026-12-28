@@ -308,3 +308,48 @@ test_that("the combined p-value keeps falling shares under a correction", {
   om <- sppt_series(vancouver_ct, "id", cc, verbose = FALSE)
   expect_equal(om$BNEC_p_combined, om$BNEC_p_omnibus)
 })
+
+test_that("trend_type, trend clusters and the class map", {
+  cc <- paste0("BNER", 2003:2025)
+  q <- sppt_series(vancouver_da, "id", cc, R = 999, seed = 1,
+                   create_maps = FALSE, verbose = FALSE)
+  l <- sppt_series(vancouver_da, "id", cc, R = 999, seed = 1,
+                   trend_type = "linear", create_maps = FALSE, verbose = FALSE)
+  # the tests do not depend on trend_type; only the classes do
+  expect_equal(q$BNER_p_omnibus, l$BNER_p_omnibus)
+  expect_equal(q$BNER_p_combined, l$BNER_p_combined)
+  expect_false(any(l$BNER_category %in% c("peak", "dip")))
+  expect_true(all(l$BNER_curve[!is.na(l$BNER_curve)] == "linear"))
+  # linear: a trend exactly when the linear contrast is significant and the
+  # unit is not an episode
+  lin <- l$BNER_p_linear_mid <= 0.05 & l$BNER_category != "episode"
+  expect_equal(l$BNER_category %in% c("increasing", "decreasing"), lin)
+  jt <- attr(l, "series")$class_by_jenks
+  expect_false(any(c("peak", "flattening_increasing") %in% names(jt)))
+  expect_output(print(l), "linear contrast only")
+  # clusters: only increasing or decreasing units, counts match the summary
+  info <- attr(q, "series")
+  cl <- q$BNER_trend_cluster
+  inside <- !is.na(cl)
+  expect_true(all(q$BNER_category[inside] %in% c("increasing", "decreasing")))
+  expect_equal(info$trend_clusters$summary$n_up,
+               sum(inside & q$BNER_category == "increasing"))
+  expect_output(print(q), "Trend clusters")
+  m <- sppt_map(q, "class")
+  expect_s3_class(m, "ggplot")
+  expect_match(m$labels$subtitle, "outline|No cluster")
+  expect_null(sppt_map(q, "class", title = FALSE)$labels$title)
+  g <- suppressWarnings(plot(q, "class"))
+  expect_s3_class(g, "ggplot")
+  # create_maps stores the map; a data frame gets no clusters or map
+  qm <- sppt_series(vancouver_ct, "id", cc[1:10], R = 999, seed = 1,
+                    verbose = FALSE)
+  expect_named(attr(qm, "sppt_maps"), "class")
+  d <- sf::st_drop_geometry(vancouver_ct)
+  qd <- sppt_series(d, "id", cc[1:10], R = 999, seed = 1, verbose = FALSE)
+  expect_match(attr(qd, "series")$trend_clusters$note, "not computed")
+  expect_null(attr(qd, "sppt_maps"))
+  expect_error(sppt_map(qd, "class"), "sf")
+  expect_error(sppt_series(vancouver_ct, "id", cc[1:5], trend_type = "x",
+                           verbose = FALSE))
+})

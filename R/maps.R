@@ -12,7 +12,8 @@
 #' `sppt_map(res, "pvalue") + ggplot2::theme(legend.text =
 #' ggplot2::element_text(size = 12))`.
 #'
-#' @param result A result returned by [sppt()] or [sppt_longitudinal()].
+#' @param result A result returned by [sppt()], [sppt_longitudinal()] or
+#'   [sppt_series()].
 #' @param which Character vector of map names. `NULL` (default) returns every
 #'   map available for the result. For [sppt()] results: `"difference"`,
 #'   `"pvalue"` and `"ci"`. For [sppt_longitudinal()] results:
@@ -22,10 +23,12 @@
 #'   `"quad_trend"`, and the p-value versions `"p_overlap"`,
 #'   `"p_sig_proportion"`, `"p_sustained_zero"`, `"p_trend_all"`,
 #'   `"p_trend_linear_sig"`, `"p_linear_r2"`, `"p_linear_slope"`,
-#'   `"p_quad_r2"`, `"p_trend"`, and `"p_first_last"` (units flagged
+#'   `"p_quad_r2"`, `"p_trend"`, `"p_first_last"` (units flagged
 #'   between the first and last periods, with clusters beyond chance
-#'   outlined). The quadratic maps exist only when `trend_type =
-#'   "quadratic"`.
+#'   outlined) and `"p_shape"` (the `Shape_p` trends, with clusters of
+#'   increasing and decreasing units beyond chance outlined). The quadratic
+#'   maps exist only when `trend_type = "quadratic"`; `"p_shape"` follows
+#'   `trend_type`. For [sppt_series()] results: `"class"`.
 #' @param legend_position Where to put the legend: `"right"`, `"left"`,
 #'   `"top"`, `"bottom"`, `"none"`, or a numeric vector `c(x, y)` giving the
 #'   top-left corner of the legend in panel coordinates (0 to 1; negative `x`
@@ -72,9 +75,11 @@ sppt_map <- function(result, which = NULL, legend_position = NULL,
     build_maps_sppt(result, map_crs = crs, layout = layout)
   } else if (!is.null(attr(result, "sppt_long_meta"))) {
     build_maps_long(result, map_crs = crs, layout = layout)
+  } else if (inherits(result, "sppt_series")) {
+    build_maps_series(result, map_crs = crs, layout = layout)
   } else {
-    stop("`result` must be returned by sppt() or sppt_longitudinal().",
-         call. = FALSE)
+    stop("`result` must be returned by sppt(), sppt_longitudinal() or ",
+         "sppt_series().", call. = FALSE)
   }
 
   if (is.null(which)) return(maps)
@@ -245,18 +250,18 @@ dissolve_units <- function(x, idx) {
 # Outline clusters beyond chance: solid around clusters where the test
 # pattern is higher, dashed where the base is higher. Every outlined unit is
 # a flagged unit.
-add_cluster_outlines <- function(p, rm, cluster_id, dir) {
+add_cluster_outlines <- function(p, rm, cluster_id, dir, colour = "red") {
   if (is.null(cluster_id)) return(p)
   inside <- !is.na(cluster_id) & !is.na(dir)
   cl_up <- dissolve_units(rm, which(inside & dir == 1L))
   cl_dn <- dissolve_units(rm, which(inside & dir == -1L))
   if (!is.null(cl_up))
     p <- p + ggplot2::geom_sf(data = cl_up, inherit.aes = FALSE,
-                              fill = NA, colour = "red",
+                              fill = NA, colour = colour,
                               linewidth = 0.8, linetype = "solid")
   if (!is.null(cl_dn))
     p <- p + ggplot2::geom_sf(data = cl_dn, inherit.aes = FALSE,
-                              fill = NA, colour = "red",
+                              fill = NA, colour = colour,
                               linewidth = 0.8, linetype = "22")
   p
 }
@@ -412,8 +417,104 @@ long_map_files <- c(
   p_linear_slope     = "pmap7_linear_slope_p",
   p_quad_r2          = "pmap8_quadratic_r2_p",
   p_trend            = "pmap9_trends_p",
+  p_shape            = "pmap11_shapes_p",
   p_first_last       = "pmap10_first_last_p"
 )
+
+# Theme, north arrow and scale bar of the sppt_longitudinal() and
+# sppt_series() maps.
+long_map_finish <- function(layout) {
+  base_theme <- ggplot2::theme(
+    panel.background = ggplot2::element_rect(fill = "white", colour = NA),
+    plot.background  = ggplot2::element_rect(fill = "white", colour = NA),
+    panel.grid       = ggplot2::element_blank(),
+    panel.border     = ggplot2::element_blank(),
+    axis.text        = ggplot2::element_blank(),
+    axis.ticks       = ggplot2::element_blank(),
+    axis.title       = ggplot2::element_blank(),
+    legend.text      = ggplot2::element_text(size = 10),
+    plot.title       = ggplot2::element_text(size = 12, hjust = 0.5,
+                                             face = "bold"),
+    plot.subtitle    = ggplot2::element_text(size = 8, hjust = 0.5,
+                                             lineheight = 1.1)
+  )
+  carto <- list(north_arrow_layer(layout$north_arrow %||% "tr", minimal = TRUE),
+                scale_bar_layer(layout$scale_bar %||% "br", 0.15,
+                                pad = c(0.65, 0.2)))
+  function(p, pos) p + carto + base_theme + legend_theme(pos)
+}
+
+# Map of trend classes (sppt_series() categories or sppt_longitudinal()
+# shapes), with clusters of increasing units beyond chance outlined solid
+# and clusters of decreasing units dashed.
+shape_class_map <- function(rm, cls, cluster_id, u, quad = TRUE) {
+  lev <- c("stable", "increasing", "decreasing", "peak", "dip", "episode",
+           "volatile", "no events")
+  lab <- c("Stable", "Increasing", "Decreasing", "Peak", "Dip", "Episode",
+           "Stable but volatile", "No events")
+  pal <- c("Stable" = "grey90", "Increasing" = "#b2182b",
+           "Decreasing" = "#2166ac", "Peak" = "#ef8a62", "Dip" = "#67a9cf",
+           "Episode" = "#762a83", "Stable but volatile" = "#d9c36c",
+           "No events" = "white")
+  rm$.fill <- droplevels(factor(cls, levels = lev, labels = lab))
+  dir <- ifelse(is.na(cls) | cls == "no events", NA_integer_,
+                ifelse(cls == "increasing", 1L,
+                       ifelse(cls == "decreasing", -1L, 0L)))
+  p <- ggplot2::ggplot() +
+    u$layer(rm, ".fill", "gray70", 0.1) +
+    u$manual(values = pal, name = NULL, drop = TRUE) +
+    u$guides(ggplot2::guide_legend(
+      override.aes = if (u$line) list() else
+        list(colour = "grey40", linewidth = 0.3)))
+  add_cluster_outlines(p, rm, cluster_id, dir, colour = "black")
+}
+
+# Subtitle lines for the trend clusters.
+trend_outline_lines <- function(tc) {
+  if (is.null(tc)) return(NULL)
+  if (!is.null(tc$note)) return(paste("Clusters", tc$note))
+  cs <- tc$summary
+  if (is.null(cs)) return(NULL)
+  if (cs$n_clusters == 0L)
+    return("No cluster of increasing or decreasing units beyond chance")
+  paste(c(if (cs$n_up > 0L) sprintf(
+    "Solid outline: %d increasing units in clusters beyond chance",
+    cs$n_up),
+    if (cs$n_down > 0L) sprintf(
+      "Dashed outline: %d decreasing units in clusters beyond chance",
+      cs$n_down)), collapse = "\n")
+}
+
+# -- Map for sppt_series() ----------------------------------------------------
+
+build_maps_series <- function(result, map_crs = NULL, layout = list()) {
+  info <- attr(result, "series")
+  if (!inherits(result, "sf"))
+    stop("The map needs an sf result: run sppt_series() on an sf object.",
+         call. = FALSE)
+  rm <- result
+  class(rm) <- setdiff(class(rm), "sppt_series")
+  attr(rm, "sppt_maps") <- NULL
+  if (!is.null(map_crs)) rm <- sf::st_transform(rm, crs = map_crs)
+  u <- unit_draw(is_line_layer(rm))
+  finish <- long_map_finish(layout)
+  p <- info$prefix
+  quad <- !identical(info$trend_type, "linear")
+  per <- info$periods
+  sub <- paste(c(sprintf("%s to %s, %s trends", per[1], per[length(per)],
+                         if (quad) "quadratic" else "linear"),
+                 trend_outline_lines(info$trend_clusters)),
+               collapse = "\n")
+  m <- shape_class_map(rm, rm[[paste0(p, "category")]],
+                       rm[[paste0(p, "trend_cluster")]], u, quad) +
+    ggplot2::labs(title = sprintf("Series SPPT: Classes [alpha=%s%s]",
+                                  info$alpha,
+                                  if (info$correction == "none") "" else
+                                    paste0(", ", info$correction)),
+                  subtitle = sub)
+  maps <- list(class = finish(m, layout$legend_position %||% c(-0.10, 0.98)))
+  lapply(maps, drop_title, keep = layout$title %||% TRUE)
+}
 
 build_maps_long <- function(result, map_crs = NULL, layout = list()) {
   meta <- attr(result, "sppt_long_meta")
@@ -428,23 +529,7 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
   # continuous colour bars on the right. Suits Vancouver.
   left  <- layout$legend_position %||% c(-0.10, 0.98)
   right <- layout$legend_position %||% "right"
-
-  base_theme <- ggplot2::theme(
-    panel.background = ggplot2::element_rect(fill = "white", colour = NA),
-    plot.background  = ggplot2::element_rect(fill = "white", colour = NA),
-    panel.grid       = ggplot2::element_blank(),
-    panel.border     = ggplot2::element_blank(),
-    axis.text        = ggplot2::element_blank(),
-    axis.ticks       = ggplot2::element_blank(),
-    axis.title       = ggplot2::element_blank(),
-    legend.text      = ggplot2::element_text(size = 10),
-    plot.title       = ggplot2::element_text(size = 12, hjust = 0.5,
-                                             face = "bold")
-  )
-  carto <- list(north_arrow_layer(layout$north_arrow %||% "tr", minimal = TRUE),
-                scale_bar_layer(layout$scale_bar %||% "br", 0.15,
-                                pad = c(0.65, 0.2)))
-  finish <- function(p, pos) p + carto + base_theme + legend_theme(pos)
+  finish <- long_map_finish(layout)
 
   bar <- u$guides(ggplot2::guide_colourbar(
     barheight = ggplot2::unit(4, "cm"), barwidth = ggplot2::unit(0.5, "cm")))
@@ -638,6 +723,19 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
                                        pv_sub)), left)
     }
 
+    # Trend shapes, with clusters of increasing and decreasing units beyond
+    # chance outlined
+    if (col("Shape_p") %in% names(rm)) {
+      tc <- attr(result, "shape_clusters")
+      maps$p_shape <- finish(
+        shape_class_map(rm, rm[[col("Shape_p")]], rm[[col("Shape_p_cluster")]],
+                        u, quad) +
+          ggplot2::labs(
+            title = paste0("P-Value: Trend Shapes (",
+                           if (quad) "Quadratic" else "Linear", ")", pv_sub),
+            subtitle = trend_outline_lines(tc)), left)
+    }
+
     # First against last period, with clusters beyond chance outlined
     if (col("fl_dir") %in% names(rm)) {
       cc <- meta$count_col
@@ -664,5 +762,8 @@ build_maps_long <- function(result, map_crs = NULL, layout = list()) {
     }
   }
 
+  # The shape map comes after the first against last map, in file order
+  if ("p_shape" %in% names(maps))
+    maps <- maps[c(setdiff(names(maps), "p_shape"), "p_shape")]
   lapply(maps, drop_title, keep = layout$title %||% TRUE)
 }

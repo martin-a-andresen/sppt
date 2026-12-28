@@ -20,8 +20,9 @@ test_that("longitudinal p-values are bounded and trends are classified", {
   expect_true(all(c("BNER_intervals_overlap_p", "BNER_Linear_bt",
                     "BNER2003_L", "BNER2003_U", "BNER_fl_dir",
                     "BNER_fl_cluster") %in% names(res)))
-  # Linear trends: 7 envelope maps, 8 p-value maps, first against last
-  expect_length(sppt_map(res), 16L)
+  # Quadratic trends (default): 9 envelope maps, 9 p-value maps, first
+  # against last, shapes
+  expect_length(sppt_map(res), 20L)
   expect_true("p_first_last" %in% names(sppt_map(res)))
   # Flagged units only inside the outlined clusters
   inside <- !is.na(res$BNER_fl_cluster)
@@ -207,11 +208,11 @@ test_that("envelope results only with calculate_ci = TRUE", {
   expect_null(s0$trend$envelope)
   maps0 <- sppt_map(r0)
   expect_true(all(startsWith(names(maps0), "p_")))
-  expect_length(maps0, 9L)
+  expect_length(maps0, 11L)
 
   r1 <- run(calculate_ci = TRUE)
   expect_true(all(env_cols %in% names(r1)))
-  expect_length(sppt_map(r1), 16L)
+  expect_length(sppt_map(r1), 20L)
   expect_output(summary(r1), "Bootstrap B    : 99 \\(envelopes\\)")
   # p-value results do not depend on calculate_ci
   strip <- function(x) sf::st_drop_geometry(x)[, names(r0)[names(r0) != "geometry"]]
@@ -349,4 +350,34 @@ test_that("correction adjusts each period across units and flags on it", {
                                    create_maps = FALSE,
                                    create_time_plot = FALSE, verbose = FALSE),
                  "B >= ")
+})
+
+test_that("Shape_p trend clusters follow trend_type and the cluster test", {
+  cc <- paste0("BNER", 2003:2025)
+  for (tt in c("linear", "quadratic")) {
+    r <- suppressWarnings(sppt_longitudinal(
+      vancouver_da, "id", cc, seed = 1, trend_type = tt, create_maps = FALSE,
+      create_time_plot = FALSE, verbose = FALSE))
+    tc <- attr(r, "shape_clusters")
+    expect_false(is.null(tc$summary))
+    cl <- r$BNER_Shape_p_cluster
+    inside <- !is.na(cl)
+    # only increasing or decreasing units are in clusters
+    expect_true(all(r$BNER_Shape_p[inside] %in% c("increasing", "decreasing")))
+    expect_equal(tc$summary$n_up, sum(inside & r$BNER_Shape_p == "increasing"))
+    expect_equal(tc$summary$n_down,
+                 sum(inside & r$BNER_Shape_p == "decreasing"))
+    m <- sppt_map(r, "p_shape")
+    expect_s3_class(m, "ggplot")
+    expect_match(m$labels$title, if (tt == "linear") "Linear" else "Quadratic")
+    if (tt == "linear")
+      expect_false(any(r$BNER_Shape_p %in% c("peak", "dip")))
+    expect_identical(tail(names(sppt_map(r)), 1L), "p_shape")
+  }
+  expect_output(summary(r), "Trend clusters")
+  r0 <- suppressWarnings(sppt_longitudinal(
+    vancouver_ct, "id", cc[1:5], seed = 1, clusters = FALSE,
+    create_maps = FALSE, create_time_plot = FALSE, verbose = FALSE))
+  expect_null(attr(r0, "shape_clusters"))
+  expect_false("BNER_Shape_p_cluster" %in% names(r0))
 })

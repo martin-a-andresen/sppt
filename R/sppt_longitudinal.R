@@ -42,6 +42,16 @@
 #' bootstrap p-values the sameness test is not reported with
 #' `fix_base = TRUE`.
 #'
+#' **Trend clusters.** With p-values and `clusters = TRUE`, the same
+#' cluster test is run on the map of `Shape_p`: increasing units against
+#' decreasing units, every other unit with events unflagged. Clusters of
+#' increasing units, and of decreasing units, larger than chance would form
+#' are outlined on the `"p_shape"` map (solid and dashed), which follows
+#' `trend_type`. The test's chance ceiling flags a share `alpha` of units at
+#' random; in simulations under Vancouver's burglary totals with constant
+#' shares, fewer units than that were classed increasing or decreasing, so
+#' the ceiling is conservative.
+#'
 #' **Multiple testing.** No correction is applied by default, as in
 #' [sppt()]. With `correction`, a method of [stats::p.adjust()], each
 #' period's p-values are adjusted across the units tested in that period,
@@ -104,8 +114,9 @@
 #'   probability that a retest of the redistributed patterns gives
 #'   \eqn{S \ge 1 - \alpha}. Default 0.95.
 #' @param clusters Logical. Run the cluster test for the first against the
-#'   last period and outline clusters beyond chance on the `"p_first_last"`
-#'   map. Requires polygon geometry. Default `TRUE`.
+#'   last period, and on the map of `Shape_p` trends, and outline clusters
+#'   beyond chance on the `"p_first_last"` and `"p_shape"` maps. Requires
+#'   polygon or line geometry. Default `TRUE`.
 #' @param prefix Character or `NULL`. Prefix for the output column names, so
 #'   that results for several crime types can sit in one object. `NULL`
 #'   (default) derives it from `count_col`, for example `"BNER_"`.
@@ -129,8 +140,10 @@
 #'   recommended for standard use. Default `FALSE`.
 #' @param min_zero_streak Integer. Number of final periods with no events
 #'   that, after earlier events, mark a unit as a sustained zero. Default `3`.
-#' @param trend_type Character. `"linear"` (default) or `"quadratic"`. A
-#'   quadratic trend needs four or more periods.
+#' @param trend_type Character. `"quadratic"` (default) or `"linear"`, as
+#'   in [sppt_series()]. A quadratic trend needs four or more periods; with
+#'   three, the linear trend is used. Versions before 2.0.0 defaulted to
+#'   `"linear"`.
 #' @param trend_alpha Numeric in (0, 1). Significance level for the trend
 #'   regressions; independent of `alpha`. Default `0.05`.
 #' @param jenks `"optimal"` (default) to choose the number of Jenks classes
@@ -187,8 +200,9 @@
 #'   \item{`Quad_R2`, `Quad_b0`, `Quad_bt`, `Quad_bt2`, `Quad_Sig`}{Quadratic
 #'     fit and the sign of a significant quadratic term (quadratic only).}
 #'   \item{`Shape`, `Curve`, `Turning`}{The shape of the unit's series, from
-#'     the turning point of the fitted quadratic (with `trend_type =
-#'     "quadratic"`). `Shape` is `"increasing"`, `"decreasing"`, `"peak"`,
+#'     the turning point of the fitted quadratic with `trend_type =
+#'     "quadratic"`, or from the linear fit alone with `trend_type =
+#'     "linear"` (then no peaks, dips or curves). `Shape` is `"increasing"`, `"decreasing"`, `"peak"`,
 #'     `"dip"`, `"volatile"` (changed, with no trend or curve), `"stable"`
 #'     or `"no events"` (zero in every period). With a significant quadratic
 #'     term, a turn at a period strictly inside the series is a peak or dip
@@ -214,6 +228,9 @@
 #'     unit flagged with a higher / lower share in the last period, 0 not
 #'     flagged, `NA` empty in both; and the cluster beyond chance the unit
 #'     belongs to (cluster test only).}
+#'   \item{`Shape_p_cluster`}{The cluster of increasing, or of decreasing,
+#'     units (`Shape_p`) beyond chance that the unit belongs to (cluster
+#'     test only).}
 #' }
 #' The comparison of the first and last periods is stored as
 #' `attr(x, "first_last")`: the robust S index, its sameness test, the
@@ -284,7 +301,7 @@ sppt_longitudinal <- function(data,
                               use_percentages     = TRUE,
                               prefix              = NULL,
                               min_zero_streak     = 3L,
-                              trend_type          = "linear",
+                              trend_type          = "quadratic",
                               trend_alpha         = 0.05,
                               jenks               = "optimal",
                               jenks_gvf_threshold = 0.05,
@@ -410,7 +427,7 @@ sppt_longitudinal <- function(data,
       trend_alpha <= 0 || trend_alpha >= 1)
     stop("`trend_alpha` must be a single numeric value in (0, 1).",
          call. = FALSE)
-  trend_type <- match.arg(trend_type, c("linear", "quadratic"))
+  trend_type <- match.arg(trend_type, c("quadratic", "linear"))
   if (!identical(jenks, "optimal") &&
       !(is.numeric(jenks) && length(jenks) == 1L && jenks >= 2 &&
         jenks == round(jenks)))
@@ -988,6 +1005,17 @@ sppt_longitudinal <- function(data,
       result[[pv("fl_cluster")]] <- first_last$cluster_id
   }
 
+  # Clusters of increasing and of decreasing units (Shape_p) beyond chance,
+  # with the cluster test of sppt()
+  shape_cl <- if (calculate_pvalues && isTRUE(clusters))
+    trend_clusters(data, result[[pv("Shape_p")]], alpha,
+                   rule = cluster_rule, nsim = cluster_nsim,
+                   corrected = corrected)
+  if (!is.null(shape_cl$cluster_id))
+    result[[pv("Shape_p_cluster")]] <- shape_cl$cluster_id
+  if (!is.null(shape_cl))
+    shape_cl <- shape_cl[intersect(names(shape_cl), c("summary", "note"))]
+
   # ---------------------------------------------------------------------------
   # Console report
   # ---------------------------------------------------------------------------
@@ -1003,6 +1031,19 @@ sppt_longitudinal <- function(data,
       calculate_ci = calculate_ci)
   if (verbose && !is.null(first_last))
     say(first_last_lines(first_last))
+  if (verbose && calculate_pvalues) {
+    sh_tb <- table(factor(result[[pv("Shape_p")]],
+                          c("stable", "increasing", "decreasing", "peak",
+                            "dip", "volatile", "no events")))
+    if (trend_type != "quadratic") sh_tb <- sh_tb[!names(sh_tb) %in%
+                                                    c("peak", "dip")]
+    say(paste0(rule_line("="), sprintf("Trend shapes (Shape_p, %s)\n",
+                                       trend_type), rule_line("="),
+               field_lines("Shape_p", paste(sprintf("%s: %d", names(sh_tb),
+                                                    as.integer(sh_tb)),
+                                            collapse = ", ")),
+               trend_cluster_lines(shape_cl), rule_line("="), "\n"))
+  }
 
   # ---------------------------------------------------------------------------
   # Export tables
@@ -1050,6 +1091,7 @@ sppt_longitudinal <- function(data,
     attr(result, "interval_table_p_linear") <- it_p$linear
     attr(result, "interval_table_p_quad")   <- it_p$quad
     attr(result, "first_last")              <- first_last
+    attr(result, "shape_clusters")          <- shape_cl
   }
   attr(result, "sppt_long_meta") <- list(
     prefix = prefix, trend_type = trend_type, alpha = alpha,
@@ -1083,6 +1125,9 @@ sppt_longitudinal <- function(data,
           } else if (nm == "p_trend") {
             if (trend_type == "quadratic") "pmap9_quadratic_trends_p"
             else "pmap9_linear_trends_p"
+          } else if (nm == "p_shape") {
+            if (trend_type == "quadratic") "pmap11_quadratic_shapes_p"
+            else "pmap11_linear_shapes_p"
           } else {
             long_map_files[[nm]]
           }
@@ -1637,13 +1682,16 @@ summary.sppt_long_result <- function(object, ...) {
   }
   sp <- if (isTRUE(meta$calculate_pvalues)) shape_text("Shape_p")
   if (!is.null(sp)) cat(field_lines("Shape_p", sp))
+  if (!is.null(sp)) cat(trend_cluster_lines(attr(object, "shape_clusters")))
   shape_jt <- NULL
   if (!is.null(sp) && !is.null(object[[col("baseline_interval")]])) {
     df_s <- if (inherits(object, "sf")) sf::st_drop_geometry(object) else
       as.data.frame(object)
     shape_jt <- class_by_jenks(df_s[[col("Shape_p")]], df_s[[col("Curve_p")]],
                                df_s[[col("baseline_interval")]],
-                               df_s[[cc[1]]], episodes = FALSE)
+                               df_s[[cc[1]]], episodes = FALSE,
+                               quadratic = identical(meta$trend_type,
+                                                     "quadratic"))
     cat(rule_line("-"))
     cat(sprintf("  Shape_p by Jenks class of %s\n", cc[1]))
     for (ln in class_by_jenks_lines(shape_jt)) cat("  ", ln, "\n", sep = "")

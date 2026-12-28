@@ -11,7 +11,7 @@ sppt_clusters(
   direction = TRUE,
   level = 0.05,
   null_count = c("fixed", "binomial"),
-  max_clusters = 6L,
+  max_clusters = NULL,
   nsim = 999L,
   seed = NULL
 )
@@ -32,8 +32,11 @@ ceiling. Default \code{0.05}.}
 \item{null_count}{\code{"fixed"} (default) or \code{"binomial"}: how many units
 each null draw flags. See Details.}
 
-\item{max_clusters}{Integer. Largest number of clusters for which a
-ceiling is computed and tested. Default \code{6}.}
+\item{max_clusters}{\code{NULL} (default) or an integer. With \code{NULL} a
+ceiling is computed and tested for every number of clusters up to the
+number of observed clusters of two or more units (and at least 6), so
+the number of clusters beyond chance is not limited. An integer caps it (the
+published reference values go up to 6).}
 
 \item{nsim}{Integer. Number of null draws. Default \code{999}.}
 
@@ -54,7 +57,7 @@ the single-cluster ceiling.}
 giving the cluster of each flagged unit (\code{NA} for other units).}
 \item{\code{significant}}{As \code{membership}, but only for units in clusters
 beyond chance: the \eqn{k} largest clusters for the largest \eqn{k}
-whose test holds. These are the clusters \code{\link[=sppt]{sppt()}} outlines on its
+such that the tests for \eqn{1, \ldots, k} all hold. These are the clusters \code{\link[=sppt]{sppt()}} outlines on its
 p-value map.}
 \item{\code{ceiling}}{Data frame of the chance ceiling by number of clusters
 required.}
@@ -116,7 +119,14 @@ false positives are unlikely to produce, and can be read as such even
 where its individual units have unreliable p-values. The tests for
 different \eqn{k} are not adjusted for each other; requiring any one of
 them to hold, as the published guidance does, is a union of rules each at
-level \code{level}. A map with no cluster above its ceiling is not evidence of
+level \code{level}. The number of clusters is not limited: with more units
+and more flags, more clusters can be found. The clusters beyond chance
+are the \eqn{k} largest for the largest \eqn{k} whose tests for
+\eqn{1, \ldots, k} all hold, so the count stops at the first number of
+clusters that fails. Where chance seldom forms many clusters at all, the
+ceiling for a large \eqn{k} falls to two units, the smallest cluster;
+without the stop, a run of pairs could then count as clusters beyond
+chance after smaller numbers of clusters had failed. A map with no cluster above its ceiling is not evidence of
 no difference: power may be too low.
 
 \strong{Corrections.} Under a multiple testing correction fewer units are
