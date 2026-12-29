@@ -92,6 +92,7 @@ sppt_sameness(s_index = 0.90, n_sig = 20, n_eligible = 200, alpha = 0.05,
 Andresen, M.A. (2027). Properties of the spatial point pattern test:
 Unit-level performance, error geography, and cluster-level inference
 across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
+\doi{10.1016/j.jcrimjus.2026.102802}
 }
 \seealso{
 \code{\link[=sppt]{sppt()}}
