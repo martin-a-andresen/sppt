@@ -1,5 +1,6 @@
 # Builds the expected-performance table in R/sysdata.rda from the simulation
-# results of Andresen (2027, Journal of Criminal Justice, 108, 102802): 21 pairs of
+# results of Andresen (2027, Journal of Criminal Justice, 108, 102802,
+# doi:10.1016/j.jcrimjus.2026.102802): 21 pairs of
 # Vancouver property crime types, 55 spatial layers (census tracts and
 # dissemination areas in five census vintages, hexagons of five sizes in nine
 # positions), 1,000 iterations per cell, effect-size ground truth at 10, 25

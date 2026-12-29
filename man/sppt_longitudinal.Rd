@@ -380,6 +380,7 @@ test. \emph{Annals of the American Association of Geographers}, in press.
 Andresen, M.A. (2027). Properties of the spatial point pattern test:
 Unit-level performance, error geography, and cluster-level inference
 across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
+\doi{10.1016/j.jcrimjus.2026.102802}
 }
 \seealso{
 \code{\link[=sppt]{sppt()}}, \code{\link[=sppt_map]{sppt_map()}}, \link{vancouver_ct}

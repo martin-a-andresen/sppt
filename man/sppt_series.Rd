@@ -317,6 +317,7 @@ plot(o, "class")
 Andresen, M.A. (2027). Properties of the spatial point pattern test:
 Unit-level performance, error geography, and cluster-level inference
 across scales. \emph{Journal of Criminal Justice}, 108, Article 102802.
+\doi{10.1016/j.jcrimjus.2026.102802}
 
 Lancaster, H.O. (1961). Significance tests in discrete distributions.
 \emph{Journal of the American Statistical Association}, 56(294), 223-234.

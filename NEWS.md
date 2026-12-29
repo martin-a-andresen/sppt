@@ -111,7 +111,8 @@ confidence tiers have been removed.
   `B` for bootstrap p-values.
 
 * `citation("sppt")` and the help pages cite Andresen (2027),
-  *Journal of Criminal Justice*, 108, Article 102802, for the permutation
+  *Journal of Criminal Justice*, 108, Article 102802
+  (doi:10.1016/j.jcrimjus.2026.102802, open access), for the permutation
   p-values, the sameness test, the degree of similarity, the cluster test
   and the expected power and FDR.
 
